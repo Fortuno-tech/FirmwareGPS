@@ -11,6 +11,18 @@
 namespace fortico {
 namespace services {
 
+#ifdef ESP32_TARGET
+namespace {
+
+TickType_t delayTicksAtLeastOnce(uint32_t delayMs)
+{
+    const TickType_t ticks = pdMS_TO_TICKS(delayMs);
+    return ticks == 0U ? 1U : ticks;
+}
+
+}  // namespace
+#endif
+
 MqttPublishTask::MqttPublishTask(MqttPublishQueue& queue,
                                  TelemetryOutbox& outbox,
                                  middleware::CellularMqttClient& client,
@@ -89,7 +101,7 @@ void MqttPublishTask::cooperateWithOutbox(void* context)
         task->_watchdog->feed(xTaskGetCurrentTaskHandle());
     }
 #ifdef ESP32_TARGET
-    vTaskDelay(pdMS_TO_TICKS(5U));
+    vTaskDelay(delayTicksAtLeastOnce(5U));
 #else
     vTaskDelay(1U);
 #endif
@@ -114,7 +126,7 @@ void MqttPublishTask::run()
             _watchdog->feed(xTaskGetCurrentTaskHandle());
         }
 #ifdef ESP32_TARGET
-        vTaskDelay(pdMS_TO_TICKS(2U));
+        vTaskDelay(delayTicksAtLeastOnce(2U));
 #else
         vTaskDelay(1U);
 #endif

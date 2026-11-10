@@ -2,6 +2,7 @@
 
 #include "config/hardware_config.h"
 #include "config/pin_config.h"
+#include "hal/sd/sd_filesystem_lock.h"
 
 #ifdef ESP32_TARGET
 #include <SD.h>
@@ -43,6 +44,11 @@ constants::ErrorCode SdDriver::init()
     }
 
 #ifdef ESP32_TARGET
+    hal::SdFilesystemLock lock;
+    if (!lock.locked()) {
+        return constants::ErrorCode::SD_FAILURE;
+    }
+
     // Initialisation du bus SPI via HAL.
     const bool spiOk = _spiHal.init(
         pins::SD_SCK,
@@ -99,6 +105,11 @@ constants::ErrorCode SdDriver::poll()
     }
 
 #ifdef ESP32_TARGET
+    hal::SdFilesystemLock lock;
+    if (!lock.locked()) {
+        return constants::ErrorCode::SD_NOT_MOUNTED;
+    }
+
     const uint32_t nowMs = static_cast<uint32_t>(millis());
 
     if (_mounted) {
@@ -169,6 +180,10 @@ bool SdDriver::start()
     }
 
 #ifdef ESP32_TARGET
+    hal::SdFilesystemLock lock;
+    if (!lock.locked()) {
+        return false;
+    }
     if (!_mounted) {
         if (!SD.begin(pins::SD_CS, _spiHal.native(), SAFE_SD_SPI_SPEED)) {
             _healthy = false;
@@ -194,6 +209,10 @@ bool SdDriver::stop()
     }
 
 #ifdef ESP32_TARGET
+    hal::SdFilesystemLock lock;
+    if (!lock.locked()) {
+        return false;
+    }
     if (_mounted) {
         SD.end();
     }
@@ -223,6 +242,11 @@ bool SdDriver::isInitialized() const
 void SdDriver::reset()
 {
 #ifdef ESP32_TARGET
+    hal::SdFilesystemLock lock;
+    if (!lock.locked()) {
+        _healthy = false;
+        return;
+    }
     if (_mounted) {
         SD.end();
     }
@@ -271,6 +295,10 @@ bool SdDriver::exists(const char* path)
     }
 
 #ifdef ESP32_TARGET
+    hal::SdFilesystemLock lock;
+    if (!lock.locked()) {
+        return false;
+    }
     return SD.exists(path);
 #else
     return false;
@@ -286,6 +314,10 @@ bool SdDriver::createDirectory(const char* path)
     }
 
 #ifdef ESP32_TARGET
+    hal::SdFilesystemLock lock;
+    if (!lock.locked()) {
+        return false;
+    }
     const bool ok = SD.mkdir(path);
     if (!ok) {
         if (_consecutiveFailures < hardware::DRIVER_MAX_CONSECUTIVE_FAILURES) {
@@ -316,6 +348,10 @@ bool SdDriver::append(
     }
 
 #ifdef ESP32_TARGET
+    hal::SdFilesystemLock lock;
+    if (!lock.locked()) {
+        return false;
+    }
     File file = SD.open(path, FILE_APPEND);
     if (!file) {
         if (_consecutiveFailures < hardware::DRIVER_MAX_CONSECUTIVE_FAILURES) {
@@ -364,6 +400,10 @@ bool SdDriver::read(
     }
 
 #ifdef ESP32_TARGET
+    hal::SdFilesystemLock lock;
+    if (!lock.locked()) {
+        return false;
+    }
     File file = SD.open(path, FILE_READ);
     if (!file) {
         if (_consecutiveFailures < hardware::DRIVER_MAX_CONSECUTIVE_FAILURES) {
@@ -400,6 +440,10 @@ bool SdDriver::write(
     }
 
 #ifdef ESP32_TARGET
+    hal::SdFilesystemLock lock;
+    if (!lock.locked()) {
+        return false;
+    }
     File file = SD.open(path, FILE_WRITE);
     if (!file) {
         if (_consecutiveFailures < hardware::DRIVER_MAX_CONSECUTIVE_FAILURES) {
@@ -441,6 +485,10 @@ bool SdDriver::remove(const char* path)
     }
 
 #ifdef ESP32_TARGET
+    hal::SdFilesystemLock lock;
+    if (!lock.locked()) {
+        return false;
+    }
     const bool ok = SD.remove(path);
     if (!ok) {
         if (_consecutiveFailures < hardware::DRIVER_MAX_CONSECUTIVE_FAILURES) {
@@ -474,6 +522,10 @@ std::uint64_t SdDriver::fileSize(const char* path)
     }
 
 #ifdef ESP32_TARGET
+    hal::SdFilesystemLock lock;
+    if (!lock.locked()) {
+        return 0ULL;
+    }
     File file = SD.open(path, FILE_READ);
     if (!file) {
         return 0ULL;
