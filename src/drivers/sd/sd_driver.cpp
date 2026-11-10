@@ -59,9 +59,11 @@ constants::ErrorCode SdDriver::init()
     bool mounted = false;
     for (uint8_t attempt = 0U; attempt < 3U && !mounted; ++attempt) {
         mounted = SD.begin(pins::SD_CS, _spiHal.native(), SAFE_SD_SPI_SPEED);
-        if (!mounted && attempt < 2U) {
+        if (!mounted) {
             SD.end();
-            vTaskDelay(pdMS_TO_TICKS(50U));
+            if (attempt + 1U < 3U) {
+                vTaskDelay(pdMS_TO_TICKS(50U));
+            }
         }
     }
     if (!mounted) {

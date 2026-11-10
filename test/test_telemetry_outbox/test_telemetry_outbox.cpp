@@ -41,6 +41,7 @@ public:
     bool listFiles(const char* path,
                    std::vector<std::string>& names) override
     {
+        ++listFilesCallCount;
         if (directories.count(path) == 0U) {
             return false;
         }
@@ -103,6 +104,7 @@ public:
 
     bool availableBytes(size_t& bytes) const override
     {
+        ++availableBytesCallCount;
         bytes = capacity > usedBytes() ? capacity - usedBytes() : 0U;
         return true;
     }
@@ -121,6 +123,8 @@ public:
     size_t capacity = static_cast<size_t>(-1);
     bool failRemove = false;
     bool failCreateDirectory = false;
+    size_t listFilesCallCount = 0U;
+    mutable size_t availableBytesCallCount = 0U;
 };
 
 class FakeHandoff final : public ITelemetryHandoff {
@@ -159,6 +163,43 @@ bool publishMessage(void* context, uint64_t sequence,
     state.topics.emplace_back(topic);
     state.received.emplace_back(payload, payload + length);
     return state.succeed;
+}
+
+void countCooperativeCalls(void* context)
+{
+    ++*static_cast<size_t*>(context);
+}
+
+void testRecoveryRunsCooperativeCallbackForEachStoredFile()
+{
+    MemoryStorage storage;
+    TelemetryOutbox outbox(storage, "/outbox");
+    assert(outbox.begin() == OutboxResult::OK);
+
+    const uint8_t payload[] = {'r'};
+    uint64_t sequence = 0U;
+    assert(outbox.enqueue("fleet/unit/telemetry", payload, sizeof(payload),
+                          sequence) == OutboxResult::OK);
+
+    TelemetryOutbox restarted(storage, "/outbox");
+    size_t cooperativeCalls = 0U;
+    restarted.setCooperativeCallback(&countCooperativeCalls,
+                                     &cooperativeCalls);
+    assert(restarted.begin() == OutboxResult::OK);
+    assert(cooperativeCalls >= 3U);
+}
+
+void testRejectNewPolicyDoesNotScanStorageCapacity()
+{
+    MemoryStorage storage;
+    TelemetryOutbox outbox(storage, "/outbox");
+    assert(outbox.begin() == OutboxResult::OK);
+
+    const uint8_t payload[] = {'r'};
+    uint64_t sequence = 0U;
+    assert(outbox.enqueue("fleet/unit/telemetry", payload, sizeof(payload),
+                          sequence) == OutboxResult::OK);
+    assert(storage.availableBytesCallCount == 0U);
 }
 
 void testFifoReplayAcknowledgesOnlyAfterPublish()
@@ -205,6 +246,29 @@ void testFifoReplayAcknowledgesOnlyAfterPublish()
     assert(thirdSequence == 3U);
 }
 
+void testReplayUsesRecoveredSequenceIndexWithoutRescanningDirectory()
+{
+    MemoryStorage storage;
+    TelemetryOutbox outbox(storage, "/outbox");
+    assert(outbox.begin() == OutboxResult::OK);
+    const size_t recoveryScans = storage.listFilesCallCount;
+
+    const uint8_t payload[] = {'q'};
+    uint64_t sequence = 0U;
+    assert(outbox.enqueue("fleet/unit/telemetry", payload, sizeof(payload),
+                          sequence) == OutboxResult::OK);
+    OutboxMessage pending;
+    assert(outbox.peek(pending) == OutboxResult::OK);
+    assert(pending.sequence == sequence);
+
+    PublishState publisher;
+    publisher.succeed = true;
+    assert(outbox.publishNext(publishMessage, &publisher) == OutboxResult::OK);
+    assert(storage.listFilesCallCount == recoveryScans);
+    assert(outbox.peek(pending) == OutboxResult::EMPTY);
+    assert(storage.listFilesCallCount == recoveryScans);
+}
+
 void testStorageInitializationFailureIsReported()
 {
     MemoryStorage storage;
@@ -234,6 +298,36 @@ void testCorruptMetadataSlotRecoversFromOtherSlotAndRecords()
     assert(restarted.peek(pending) == OutboxResult::OK);
     assert(pending.sequence == first);
     assert(pending.topic == "fleet/unit/telemetry");
+
+    uint64_t third = 0U;
+    assert(restarted.enqueue("fleet/unit/alarm", payload, sizeof(payload),
+                             third) == OutboxResult::OK);
+    assert(third == 3U);
+}
+
+void testCorruptMetadataSlotsRecoverSequenceFromRetainedRecords()
+{
+    MemoryStorage storage;
+    TelemetryOutbox outbox(storage, "/outbox");
+    assert(outbox.begin() == OutboxResult::OK);
+
+    const uint8_t payload[] = {'m'};
+    uint64_t first = 0U;
+    uint64_t second = 0U;
+    assert(outbox.enqueue("fleet/unit/telemetry", payload, sizeof(payload),
+                          first) == OutboxResult::OK);
+    assert(outbox.enqueue("fleet/unit/gps", payload, sizeof(payload),
+                          second) == OutboxResult::OK);
+    assert(first == 1U && second == 2U);
+
+    storage.files["/outbox/sequence_0.bin"].back() ^= 0x01U;
+    storage.files["/outbox/sequence_1.bin"].back() ^= 0x01U;
+
+    TelemetryOutbox restarted(storage, "/outbox");
+    assert(restarted.begin() == OutboxResult::RECOVERED);
+    OutboxMessage pending;
+    assert(restarted.peek(pending) == OutboxResult::OK);
+    assert(pending.sequence == first);
 
     uint64_t third = 0U;
     assert(restarted.enqueue("fleet/unit/alarm", payload, sizeof(payload),
@@ -293,6 +387,28 @@ void testRestartPromotesCompletedInterruptedRecordWrite()
     assert(pending.topic == "fleet/unit/telemetry");
     assert(pending.payload ==
            std::vector<uint8_t>(payload, payload + sizeof(payload)));
+}
+
+void testRestartDiscardsDuplicateTemporaryRecordWhenCommittedRecordExists()
+{
+    MemoryStorage storage;
+    TelemetryOutbox outbox(storage, "/outbox");
+    assert(outbox.begin() == OutboxResult::OK);
+
+    const uint8_t payload[] = {'d', 'u', 'p'};
+    uint64_t sequence = 0U;
+    assert(outbox.enqueue("fleet/unit/telemetry", payload, sizeof(payload),
+                          sequence) == OutboxResult::OK);
+    storage.files["/outbox/record_1.tmp"] =
+        storage.files["/outbox/record_1.msg"];
+
+    TelemetryOutbox restarted(storage, "/outbox");
+    assert(restarted.begin() == OutboxResult::OK);
+    assert(storage.files.count("/outbox/record_1.tmp") == 0U);
+    OutboxMessage pending;
+    assert(restarted.peek(pending) == OutboxResult::OK);
+    assert(pending.sequence == sequence);
+    assert(pending.payload == std::vector<uint8_t>(payload, payload + sizeof(payload)));
 }
 
 void testSuccessfulPublishWithDeleteFailureRetainsRecord()
@@ -441,7 +557,8 @@ void testCorruptCommittedRecordBlocksReplayAndIsNotDeleted()
     assert(outbox.peek(corrupted) == OutboxResult::CORRUPT);
 
     TelemetryOutbox restarted(storage, "/outbox");
-    assert(restarted.begin() == OutboxResult::CORRUPT);
+    assert(restarted.begin() == OutboxResult::OK);
+    assert(restarted.peek(corrupted) == OutboxResult::CORRUPT);
     assert(storage.files.count("/outbox/record_1.msg") == 1U);
 }
 
@@ -491,10 +608,15 @@ int main()
 {
     UNITY_BEGIN();
     RUN_TEST(testStorageInitializationFailureIsReported);
+    RUN_TEST(testRecoveryRunsCooperativeCallbackForEachStoredFile);
+    RUN_TEST(testRejectNewPolicyDoesNotScanStorageCapacity);
     RUN_TEST(testCorruptMetadataSlotRecoversFromOtherSlotAndRecords);
+    RUN_TEST(testCorruptMetadataSlotsRecoverSequenceFromRetainedRecords);
     RUN_TEST(testFifoReplayAcknowledgesOnlyAfterPublish);
+    RUN_TEST(testReplayUsesRecoveredSequenceIndexWithoutRescanningDirectory);
     RUN_TEST(testReconnectReplaysBacklogInSequenceOrder);
     RUN_TEST(testRestartPromotesCompletedInterruptedRecordWrite);
+    RUN_TEST(testRestartDiscardsDuplicateTemporaryRecordWhenCommittedRecordExists);
     RUN_TEST(testSuccessfulPublishWithDeleteFailureRetainsRecord);
     RUN_TEST(testInterruptedWriteAndFullStoragePreserveCommittedRecords);
     RUN_TEST(testRejectNewPolicyPreservesOldestRecordWhenStorageIsFull);

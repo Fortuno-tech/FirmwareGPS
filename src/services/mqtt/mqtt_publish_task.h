@@ -44,6 +44,7 @@ private:
 
 #ifdef ESP32_TARGET
     static void taskEntry(void* context);
+    static void cooperateWithOutbox(void* context);
     void run();
 #endif
 

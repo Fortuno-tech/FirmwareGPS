@@ -5,6 +5,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <utility>
+
+#ifdef ESP32_TARGET
+#include <Arduino.h>
+#endif
 
 namespace fortico {
 namespace services {
@@ -20,6 +25,28 @@ constexpr size_t RECORD_HEADER_SIZE = 28U;
 constexpr size_t METADATA_SIZE = 20U;
 constexpr size_t MAX_TOPIC_LENGTH = 95U;
 constexpr char LEGACY_TOPIC[] = "";
+
+void logStorageFailure(const char* operation, const char* path)
+{
+#ifdef ESP32_TARGET
+    Serial.printf("[OUTBOX][ERROR] %s path=%s\n", operation,
+                  path == nullptr ? "(unknown)" : path);
+#else
+    (void)operation;
+    (void)path;
+#endif
+}
+
+void logStorageWarning(const char* operation, const char* path)
+{
+#ifdef ESP32_TARGET
+    Serial.printf("[OUTBOX][WARN] %s path=%s\n", operation,
+                  path == nullptr ? "(unknown)" : path);
+#else
+    (void)operation;
+    (void)path;
+#endif
+}
 
 void write16(uint8_t* output, uint16_t value)
 {
@@ -164,8 +191,24 @@ bool validRecord(const std::vector<uint8_t>& contents, OutboxMessage& message)
 TelemetryOutbox::TelemetryOutbox(OutboxStorage& storage, const char* directory,
                                  OutboxFullPolicy fullPolicy)
     : _storage(storage), _directory(directory == nullptr ? "" : directory),
+      _cooperativeCallback(nullptr), _cooperativeContext(nullptr),
       _fullPolicy(fullPolicy)
 {
+}
+
+void TelemetryOutbox::setCooperativeCallback(
+    OutboxStorage::CooperativeCallback callback, void* context)
+{
+    _cooperativeCallback = callback;
+    _cooperativeContext = context;
+    _storage.setCooperativeCallback(callback, context);
+}
+
+void TelemetryOutbox::cooperate() const
+{
+    if (_cooperativeCallback != nullptr) {
+        _cooperativeCallback(_cooperativeContext);
+    }
 }
 
 std::string TelemetryOutbox::recordPath(uint64_t sequence,
@@ -184,14 +227,13 @@ std::string TelemetryOutbox::metadataPath(int slot) const
     return _directory + "/" + name;
 }
 
-bool TelemetryOutbox::loadMetadata(uint64_t& highWater, int& activeSlot,
-                                   bool& metadataExists)
+TelemetryOutbox::MetadataLoadResult TelemetryOutbox::loadMetadata(
+    uint64_t& highWater, int& activeSlot)
 {
     highWater = 0U;
     activeSlot = -1;
-    metadataExists = false;
+    bool metadataExists = false;
     bool validFound = false;
-    bool corruptFound = false;
 
     for (int slot = 0; slot < 2; ++slot) {
         const std::string path = metadataPath(slot);
@@ -202,10 +244,10 @@ bool TelemetryOutbox::loadMetadata(uint64_t& highWater, int& activeSlot,
         std::vector<uint8_t> contents;
         uint64_t candidate = 0U;
         if (!_storage.readFile(path.c_str(), contents)) {
-            return false;
+            logStorageFailure("metadata read failed", path.c_str());
+            return MetadataLoadResult::IO_ERROR;
         }
         if (!validMetadata(contents, candidate)) {
-            corruptFound = true;
             continue;
         }
         if (!validFound || candidate > highWater) {
@@ -215,9 +257,10 @@ bool TelemetryOutbox::loadMetadata(uint64_t& highWater, int& activeSlot,
         validFound = true;
     }
     if (validFound) {
-        return true;
+        return MetadataLoadResult::OK;
     }
-    return !metadataExists && !corruptFound;
+    return metadataExists ? MetadataLoadResult::CORRUPT
+                          : MetadataLoadResult::MISSING;
 }
 
 bool TelemetryOutbox::persistMetadata(uint64_t highWater, int activeSlot)
@@ -233,6 +276,7 @@ bool TelemetryOutbox::persistMetadata(uint64_t highWater, int activeSlot)
     write32(contents + 16U, finishCrc(crc32(contents, 16U)));
 
     if (!_storage.writeFile(temporaryPath.c_str(), contents, sizeof(contents))) {
+        logStorageFailure("metadata write failed", temporaryPath.c_str());
         return false;
     }
     std::vector<uint8_t> verification;
@@ -240,12 +284,16 @@ bool TelemetryOutbox::persistMetadata(uint64_t highWater, int activeSlot)
     if (!_storage.readFile(temporaryPath.c_str(), verification) ||
         !validMetadata(verification, verifiedValue) ||
         verifiedValue != highWater) {
+        logStorageFailure("metadata verification failed",
+                          temporaryPath.c_str());
         return false;
     }
     if (_storage.exists(path.c_str()) && !_storage.removeFile(path.c_str())) {
+        logStorageFailure("metadata replace failed", path.c_str());
         return false;
     }
     if (!_storage.renameFile(temporaryPath.c_str(), path.c_str())) {
+        logStorageFailure("metadata rename failed", path.c_str());
         return false;
     }
     _activeMetadataSlot = nextSlot;
@@ -297,17 +345,22 @@ bool TelemetryOutbox::readRecord(const std::string& path,
            validRecord(contents, message);
 }
 
-bool TelemetryOutbox::recoverFiles(uint64_t& highestSequence, bool& hasRecord)
+bool TelemetryOutbox::recoverFiles(
+    uint64_t& highestSequence, bool& hasRecord,
+    std::deque<uint64_t>& recordSequences)
 {
     std::vector<std::string> names;
     if (!_storage.listFiles(_directory.c_str(), names)) {
+        logStorageFailure("directory listing failed", _directory.c_str());
         return false;
     }
 
     highestSequence = 0U;
     hasRecord = false;
+    recordSequences.clear();
     std::vector<std::pair<uint64_t, std::string>> temporaryFiles;
     for (const std::string& name : names) {
+        cooperate();
         uint64_t sequence = 0U;
         bool temporary = false;
         if (!parseRecordName(name, sequence, temporary)) {
@@ -319,26 +372,46 @@ bool TelemetryOutbox::recoverFiles(uint64_t& highestSequence, bool& hasRecord)
         if (temporary) {
             temporaryFiles.emplace_back(sequence, path);
         } else {
-            OutboxMessage message;
-            if (!readRecord(path, message) || message.sequence != sequence) {
-                return false;
-            }
+            recordSequences.push_back(sequence);
         }
     }
 
     for (const auto& entry : temporaryFiles) {
+        cooperate();
         OutboxMessage message;
         if (readRecord(entry.second, message) &&
             message.sequence == entry.first) {
             const std::string finalPath = recordPath(entry.first, "msg");
-            if (_storage.exists(finalPath.c_str()) ||
-                !_storage.renameFile(entry.second.c_str(), finalPath.c_str())) {
+            if (_storage.exists(finalPath.c_str())) {
+                OutboxMessage committed;
+                if (!readRecord(finalPath, committed) ||
+                    committed.sequence != entry.first) {
+                    logStorageFailure("temporary record conflicts with invalid committed record",
+                                      entry.second.c_str());
+                    return false;
+                }
+                if (!_storage.removeFile(entry.second.c_str())) {
+                    logStorageWarning("duplicate temporary record retained",
+                                      entry.second.c_str());
+                }
+                continue;
+            }
+            if (!_storage.renameFile(entry.second.c_str(), finalPath.c_str())) {
+                logStorageFailure("temporary record promotion failed",
+                                  entry.second.c_str());
                 return false;
             }
+            recordSequences.push_back(entry.first);
         } else if (!_storage.removeFile(entry.second.c_str())) {
+            logStorageFailure("temporary record removal failed",
+                              entry.second.c_str());
             return false;
         }
     }
+    std::sort(recordSequences.begin(), recordSequences.end());
+    recordSequences.erase(
+        std::unique(recordSequences.begin(), recordSequences.end()),
+        recordSequences.end());
     return true;
 }
 
@@ -346,34 +419,48 @@ OutboxResult TelemetryOutbox::begin()
 {
     _ready = false;
     if (_directory.empty() || !_storage.createDirectory(_directory.c_str())) {
+        logStorageFailure("directory creation failed", _directory.c_str());
         return OutboxResult::IO_ERROR;
     }
 
     uint64_t storedHighWater = 0U;
     int activeSlot = -1;
-    bool metadataExists = false;
-    if (!loadMetadata(storedHighWater, activeSlot, metadataExists)) {
-        return OutboxResult::CORRUPT;
+    const MetadataLoadResult metadataResult =
+        loadMetadata(storedHighWater, activeSlot);
+    if (metadataResult == MetadataLoadResult::IO_ERROR) {
+        return OutboxResult::IO_ERROR;
     }
 
     uint64_t highestFileSequence = 0U;
     bool hasRecord = false;
-    if (!recoverFiles(highestFileSequence, hasRecord)) {
-        return OutboxResult::CORRUPT;
+    std::deque<uint64_t> recordSequences;
+    if (!recoverFiles(highestFileSequence, hasRecord, recordSequences)) {
+        return OutboxResult::IO_ERROR;
     }
 
-    if (!metadataExists) {
+    if (metadataResult == MetadataLoadResult::MISSING ||
+        metadataResult == MetadataLoadResult::CORRUPT) {
         if (!persistMetadata(highestFileSequence, -1)) {
+            logStorageFailure("metadata initialization failed",
+                              _directory.c_str());
             return OutboxResult::IO_ERROR;
         }
+        _recordSequences = std::move(recordSequences);
+        _ready = true;
+        return metadataResult == MetadataLoadResult::CORRUPT
+                   ? OutboxResult::RECOVERED
+                   : OutboxResult::OK;
     } else {
         _highWater = storedHighWater;
         _activeMetadataSlot = activeSlot;
         if (highestFileSequence > _highWater &&
             !persistMetadata(highestFileSequence, _activeMetadataSlot)) {
+            logStorageFailure("metadata high-water update failed",
+                              _directory.c_str());
             return OutboxResult::IO_ERROR;
         }
     }
+    _recordSequences = std::move(recordSequences);
     (void)hasRecord;
     _ready = true;
     return OutboxResult::OK;
@@ -381,16 +468,16 @@ OutboxResult TelemetryOutbox::begin()
 
 bool TelemetryOutbox::makeRoom(size_t requiredBytes)
 {
+    if (_fullPolicy != OutboxFullPolicy::OVERWRITE_OLDEST) {
+        return true;
+    }
+
     size_t available = 0U;
     if (!_storage.availableBytes(available)) {
         return true;
     }
 
     while (available < requiredBytes) {
-        if (_fullPolicy != OutboxFullPolicy::OVERWRITE_OLDEST) {
-            return true;
-        }
-
         OutboxMessage oldest;
         if (peek(oldest) != OutboxResult::OK ||
             acknowledge(oldest.sequence) != OutboxResult::OK ||
@@ -469,6 +556,7 @@ OutboxResult TelemetryOutbox::enqueue(const char* topic, const uint8_t* payload,
         return OutboxResult::IO_ERROR;
     }
 
+    _recordSequences.push_back(nextSequence);
     sequence = nextSequence;
     return OutboxResult::OK;
 }
@@ -478,30 +566,11 @@ OutboxResult TelemetryOutbox::peek(OutboxMessage& message)
     if (!_ready) {
         return OutboxResult::IO_ERROR;
     }
-    std::vector<std::string> names;
-    if (!_storage.listFiles(_directory.c_str(), names)) {
-        return OutboxResult::IO_ERROR;
-    }
-
-    bool found = false;
-    uint64_t oldestSequence = 0U;
-    std::string oldestPath;
-    for (const std::string& name : names) {
-        uint64_t sequence = 0U;
-        bool temporary = false;
-        if (!parseRecordName(name, sequence, temporary) || temporary) {
-            continue;
-        }
-        if (!found || sequence < oldestSequence) {
-            found = true;
-            oldestSequence = sequence;
-            oldestPath = _directory + "/" + name;
-        }
-    }
-    if (!found) {
+    if (_recordSequences.empty()) {
         return OutboxResult::EMPTY;
     }
-    if (!readRecord(oldestPath, message) ||
+    const uint64_t oldestSequence = _recordSequences.front();
+    if (!readRecord(recordPath(oldestSequence, "msg"), message) ||
         message.sequence != oldestSequence) {
         return OutboxResult::CORRUPT;
     }
@@ -519,8 +588,11 @@ OutboxResult TelemetryOutbox::acknowledge(uint64_t sequence)
         return OutboxResult::INVALID_ARGUMENT;
     }
     const std::string path = recordPath(sequence, "msg");
-    return _storage.removeFile(path.c_str()) ? OutboxResult::OK
-                                             : OutboxResult::IO_ERROR;
+    if (!_storage.removeFile(path.c_str())) {
+        return OutboxResult::IO_ERROR;
+    }
+    _recordSequences.pop_front();
+    return OutboxResult::OK;
 }
 
 OutboxResult TelemetryOutbox::publishNext(PublishFunction publish,

@@ -184,8 +184,9 @@ def main():
                     print(f"ESP32 Log: {line}")
                     if "Device provisioned" in line:
                         device_already_provisioned = True
-                    if "PROV:READY" in line or "[PROV] Device unprovisioned" in line or "[PROV] Device provisioned" in line:
+                    if "PROV:READY" in line:
                         got_ready = True
+                        time.sleep(0.2)
                         break
             time.sleep(0.05)
 

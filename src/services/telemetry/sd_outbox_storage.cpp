@@ -8,6 +8,13 @@
 namespace fortico {
 namespace services {
 
+void SdOutboxStorage::setCooperativeCallback(CooperativeCallback callback,
+                                             void* context)
+{
+    _cooperativeCallback = callback;
+    _cooperativeContext = context;
+}
+
 bool SdOutboxStorage::createDirectory(const char* path)
 {
     if (_filesystem.exists(path)) {
@@ -39,6 +46,9 @@ bool SdOutboxStorage::listFiles(const char* path,
             }
         }
         entry.close();
+        if (_cooperativeCallback != nullptr) {
+            _cooperativeCallback(_cooperativeContext);
+        }
         entry = directory.openNextFile();
     }
     directory.close();

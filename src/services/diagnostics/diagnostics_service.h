@@ -24,6 +24,8 @@ private:
 	core::Diagnostics& _diagnostics;
 	interfaces::IPublisher* _publisher;
 	bool _running;
+	bool _lastHealthyState;
+	uint64_t _lastWarningPublishedMs;
 };
 
 }  // namespace services

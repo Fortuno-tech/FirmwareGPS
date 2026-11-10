@@ -3,6 +3,7 @@
 #include <cstring>
 #include <cstdio>
 #include <cctype>
+#include <cstdlib>
 #ifdef ESP32_TARGET
 #include <Arduino.h>
 #endif
@@ -30,6 +31,30 @@ namespace {
 enum IncomingParserState : uint8_t {
 	RX_IDLE, RX_TOPIC_BODY, RX_PAYLOAD_BODY, RX_WAIT_END
 };
+
+bool registrationStatusIsRegistered(const char* response)
+{
+	const char* status = response == nullptr
+		? nullptr : std::strchr(response, ':');
+	if (status == nullptr) return false;
+	++status;
+	while (*status == ' ' || *status == '\t') ++status;
+
+	char* end = nullptr;
+	const long firstValue = std::strtol(status, &end, 10);
+	if (end == status) return false;
+	while (*end == ' ' || *end == '\t') ++end;
+
+	long registrationStatus = firstValue;
+	if (*end == ',') {
+		const char* secondValue = end + 1;
+		while (*secondValue == ' ' || *secondValue == '\t') ++secondValue;
+		const long parsedStatus = std::strtol(secondValue, &end, 10);
+		if (end == secondValue) return false;
+		registrationStatus = parsedStatus;
+	}
+	return registrationStatus == 1L || registrationStatus == 5L;
+}
 }
 
 bool Sim7600Driver::lockTransaction(uint32_t timeoutMs)
@@ -196,7 +221,7 @@ bool Sim7600Driver::sendCommandUntil(const char* command,
 		feedWatchdogIfDue(lastFeedMs);
 		uint8_t byte = 0U;
 		if (_uartHal.read(&byte, 1U, 1U) == 0U) {
-			_delayHal.waitMs(1U);
+			_delayHal.waitMs(10U);
 			continue;
 		}
 		response[length++] = static_cast<char>(byte);
@@ -251,7 +276,7 @@ bool Sim7600Driver::writeRaw(const uint8_t* data, std::size_t length,
 		feedWatchdogIfDue(lastFeedMs);
 		uint8_t byte = 0U;
 		if (_uartHal.read(&byte, 1U, 1U) == 0U) {
-			_delayHal.waitMs(1U);
+			_delayHal.waitMs(10U);
 			continue;
 		}
 		if (received + 1U < responseSize) {
@@ -427,36 +452,80 @@ bool Sim7600Driver::testAt(uint32_t timeoutMs)
 bool Sim7600Driver::getModemInformation(char* information,
 								 std::size_t informationSize)
 {
-	return sendDiagnosticCommand("ATI", information, informationSize,
-							 hardware::SIM7600_AT_TIMEOUT_LONG_MS) &&
-		(std::strstr(information, "SIMCOM") != nullptr ||
+	const bool ok = sendDiagnosticCommand("ATI", information, informationSize,
+							 hardware::SIM7600_AT_TIMEOUT_LONG_MS);
+#ifdef ESP32_TARGET
+	if (!ok || (std::strstr(information, "SIMCOM") == nullptr &&
+				std::strstr(information, "SIM7600") == nullptr)) {
+		Serial.printf("[SIM7600] ATI retour: %s\n",
+					  information[0] != '\0' ? information : "<vide/timeout>");
+	}
+#endif
+	return ok && (std::strstr(information, "SIMCOM") != nullptr ||
 		 std::strstr(information, "SIM7600") != nullptr);
 }
 
 bool Sim7600Driver::isSimReady()
 {
 	char response[96]{};
-	return sendDiagnosticCommand("AT+CPIN?", response, sizeof(response),
-							 hardware::SIM7600_AT_TIMEOUT_MS) &&
-		std::strstr(response, "+CPIN: READY") != nullptr;
+	const bool ok = sendDiagnosticCommand("AT+CPIN?", response, sizeof(response),
+							 hardware::SIM7600_AT_TIMEOUT_MS);
+#ifdef ESP32_TARGET
+	Serial.printf("[SIM7600] Statut SIM (AT+CPIN?): %s\n",
+				  response[0] != '\0' ? response : "<vide/timeout>");
+#endif
+	return ok && std::strstr(response, "+CPIN: READY") != nullptr;
 }
 
 bool Sim7600Driver::hasSignal()
 {
 	char response[96]{};
-	return sendDiagnosticCommand("AT+CSQ", response, sizeof(response),
-							 hardware::SIM7600_AT_TIMEOUT_MS) &&
-		std::strstr(response, "+CSQ:") != nullptr &&
+	const bool ok = sendDiagnosticCommand("AT+CSQ", response, sizeof(response),
+							 hardware::SIM7600_AT_TIMEOUT_MS);
+#ifdef ESP32_TARGET
+	Serial.printf("[SIM7600] Signal (AT+CSQ): %s\n",
+				  response[0] != '\0' ? response : "<vide/timeout>");
+#endif
+	return ok && std::strstr(response, "+CSQ:") != nullptr &&
 		std::strstr(response, "+CSQ: 99") == nullptr;
 }
 
 bool Sim7600Driver::isNetworkRegistered()
 {
-	char response[96]{};
-	return sendDiagnosticCommand("AT+CREG?", response, sizeof(response),
-							 hardware::SIM7600_AT_TIMEOUT_MS) &&
-		(std::strstr(response, ",1") != nullptr ||
-		 std::strstr(response, ",5") != nullptr);
+	const char* queries[] = {
+		"AT+CEREG?",
+		"AT+CGREG?",
+		"AT+CREG?",
+	};
+	for (const char* query : queries) {
+		char response[96]{};
+		if (!sendDiagnosticCommand(query, response, sizeof(response),
+								   hardware::SIM7600_AT_TIMEOUT_MS)) {
+			if (_lastCommandFailure == CommandFailure::ERROR_RESPONSE) {
+				continue;
+			}
+			return false;
+		}
+#ifdef ESP32_TARGET
+		static uint32_t lastRegLogMs = 0;
+		const uint32_t nowMs = millis();
+		if (nowMs - lastRegLogMs >= 10000U) {
+			lastRegLogMs = nowMs;
+			char clean[96]{};
+			size_t j = 0;
+			for (size_t i = 0; response[i] != '\0' && j + 1 < sizeof(clean); ++i) {
+				if (response[i] != '\r' && response[i] != '\n') clean[j++] = response[i];
+				else if (j > 0 && clean[j - 1] != ' ') clean[j++] = ' ';
+			}
+			clean[j] = '\0';
+			Serial.printf("[SIM7600] Reseau (%s): %s\n", query, clean);
+		}
+#endif
+		if (registrationStatusIsRegistered(response)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 bool Sim7600Driver::hasOperator()
@@ -491,7 +560,7 @@ bool Sim7600Driver::waitForNetwork(uint32_t timeoutMs)
 	uint32_t lastFeedMs = startMs;
 	while (utils::Timer::millis() - startMs < timeoutMs) {
 		feedWatchdogIfDue(lastFeedMs);
-		if (isNetworkRegistered() && hasRadioService()) {
+		if (isNetworkRegistered()) {
 			return true;
 		}
 		_delayHal.waitMs(1000U);

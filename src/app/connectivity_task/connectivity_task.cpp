@@ -214,11 +214,11 @@ void ConnectivityTask::run()
 	if (_sim7600PowerDriver.init() == constants::ErrorCode::OK &&
 		_sim7600PowerDriver.start()) {
 		feedWatchdog();
-		(void)_sim7600PowerDriver.powerOn();
-		feedWatchdog();
 	}
 
 	const uint32_t retryIntervalMs = hardware::OFFLINE_RETRY_INTERVAL_MS;
+	const uint32_t networkRetryIntervalMs =
+		network_wait::kNetworkRegistrationRetryMs;
 	uint32_t lastModemAttemptMs = 0U;
 	uint32_t lastNetworkAttemptMs = 0U;
 	uint32_t lastNetworkCheckMs = 0U;
@@ -230,7 +230,9 @@ void ConnectivityTask::run()
 	bool networkCheckAttempted = false;
 	bool mqttAttempted = false;
 	bool timeSyncAttempted = false;
+	bool gpsAttempted = false;
 	bool gpsStarted = false;
+	uint32_t lastGpsAttemptMs = 0U;
 
 	while (!_stopRequested.load(std::memory_order_acquire)) {
 		const bool reconnectRequested = _requests.takeReconnectRequest();
@@ -247,9 +249,17 @@ void ConnectivityTask::run()
 				_gpsService.stop();
 				gpsStarted = false;
 			}
+			gpsAttempted = false;
 			modemAttempted = true;
 			lastModemAttemptMs = nowMs;
-			if (!_sim7600Service.start()) {
+			bool modemStarted = _sim7600Service.start();
+			if (!modemStarted &&
+				_sim7600PowerDriver.isHealthy() &&
+				!_sim7600PowerDriver.isPowerOnIssued() &&
+				_sim7600PowerDriver.powerOn()) {
+				modemStarted = _sim7600Service.start();
+			}
+			if (!modemStarted) {
 				_logger.warn(logging::TAG_SIM7600,
 							 "initialisation modem echouee; nouvelle tentative en arriere-plan");
 			} else if (_networkEnabled.load(std::memory_order_acquire)) {
@@ -257,11 +267,14 @@ void ConnectivityTask::run()
 				const bool complete = _sim7600Service.runDiagnostics(diagnostics);
 				diagnosticsAttempted = true;
 				_logger.info(logging::TAG_SIM7600,
-							 "diagnostic modem=%s SIM=%s signal=%s reseau=%s data=%s",
+							 "diagnostic modem=%s SIM=%s signal=%s reseau=%s operateur=%s radio=%s attache=%s data=%s",
 							 diagnostics.modemIdentified ? "ok" : "ko",
 							 diagnostics.simReady ? "ok" : "ko",
 							 diagnostics.signalAvailable ? "ok" : "ko",
 							 diagnostics.networkRegistered ? "ok" : "ko",
+							 diagnostics.operatorAvailable ? "ok" : "ko",
+							 diagnostics.radioServiceAvailable ? "ok" : "ko",
+							 diagnostics.packetAttached ? "ok" : "ko",
 							 diagnostics.dataConnected ? "ok" : "ko");
 				if (!complete) {
 					_logger.warn(logging::TAG_SIM7600,
@@ -287,18 +300,25 @@ void ConnectivityTask::run()
 				const bool complete = _sim7600Service.runDiagnostics(diagnostics);
 				diagnosticsAttempted = true;
 				_logger.info(logging::TAG_SIM7600,
-							 "diagnostic modem=%s SIM=%s signal=%s reseau=%s data=%s",
+							 "diagnostic modem=%s SIM=%s signal=%s reseau=%s operateur=%s radio=%s attache=%s data=%s",
 							 diagnostics.modemIdentified ? "ok" : "ko",
 							 diagnostics.simReady ? "ok" : "ko",
 							 diagnostics.signalAvailable ? "ok" : "ko",
 							 diagnostics.networkRegistered ? "ok" : "ko",
+							 diagnostics.operatorAvailable ? "ok" : "ko",
+							 diagnostics.radioServiceAvailable ? "ok" : "ko",
+							 diagnostics.packetAttached ? "ok" : "ko",
 							 diagnostics.dataConnected ? "ok" : "ko");
 				if (!complete) {
 					_logger.warn(logging::TAG_SIM7600,
 								 "diagnostic modem partiel");
 				}
 			}
-			if (!gpsStarted) {
+			if (!gpsStarted && network_wait::retryDue(
+					gpsAttempted, lastGpsAttemptMs, nowMs,
+					hardware::GNSS_POLL_INTERVAL_MS)) {
+				gpsAttempted = true;
+				lastGpsAttemptMs = nowMs;
 				gpsStarted = _gpsService.start();
 				if (!gpsStarted) {
 					_logger.warn(logging::TAG_GPS,
@@ -323,7 +343,7 @@ void ConnectivityTask::run()
 			}
 			if (!dataConnected &&
 				(!networkAttempted ||
-				 nowMs - lastNetworkAttemptMs >= retryIntervalMs)) {
+				 nowMs - lastNetworkAttemptMs >= networkRetryIntervalMs)) {
 				networkAttempted = true;
 				lastNetworkAttemptMs = nowMs;
 				dataConnected = attemptNetworkConnection();
@@ -428,7 +448,7 @@ bool ConnectivityTask::attemptNetworkConnection()
 	_logger.info(logging::TAG_SYSTEM_CONTROLLER,
 				 "tentative de connexion reseau en arriere-plan");
 	if (!_sim7600Service.waitForNetwork(
-			network::MODEM_NETWORK_REGISTRATION_TIMEOUT_MS)) {
+			network_wait::kNetworkRegistrationPollSliceMs)) {
 		_logger.warn(logging::TAG_SYSTEM_CONTROLLER,
 					 "enregistrement reseau indisponible; controle relais non bloque");
 		return false;

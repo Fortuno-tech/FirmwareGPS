@@ -257,6 +257,11 @@ bool Sim7600GnssDriver::parseCgnssInfo(const char* response,
     fields[field][character] = '\0';
     if (field + 1U != kFieldCount) return reject("field_count");
 
+    if (fields[0][0] == '\0') {
+        position = invalidPosition();
+        return true;
+    }
+
     uint8_t fixMode = 0U;
     uint8_t gpsSatellites = 0U;
     uint8_t glonassSatellites = 0U;

@@ -132,6 +132,15 @@ bool SystemController::init()
 bool SystemController::start()
 {
 	if (!_initialized || _running) return _running;
+
+	setBootStage(BootStage::StartingServices,
+				 "demarrage connectivite SIM7600 en priorite");
+	if (!_connectivityTask.start()) {
+		stop();
+		return failBoot("demarrage de ConnectivityTask impossible",
+						constants::ErrorCode::UNKNOWN);
+	}
+
 	setBootStage(BootStage::StartingServices, "demarrage des services Fortico");
 	if (!_authenticationService.start()) {
 		return failBoot("demarrage authentification impossible",
@@ -165,13 +174,6 @@ bool SystemController::start()
 	}
 	_eventBus.start();
 
-	setBootStage(BootStage::StartingServices,
-				 "demarrage connectivite en tache dediee");
-	if (!_connectivityTask.start()) {
-		stop();
-		return failBoot("demarrage de ConnectivityTask impossible",
-						constants::ErrorCode::UNKNOWN);
-	}
 	const bool sdStarted = _sdDriver.start();
 	if (!sdStarted || !_sdDriver.isHealthy()) {
 		_logger.warn(logging::TAG_SYSTEM_CONTROLLER,
@@ -432,8 +434,10 @@ void SystemController::update()
 
 	_diagnosticsService.update();
 	_telemetryService.update();
-	Serial.printf("[PERF][SYSTEM] update END duration=%llu\n",
-				  static_cast<unsigned long long>(utils::Timer::millis() - updateStartMs));
+	if (logging::ENABLE_HOT_PATH_PERF_LOGS) {
+		Serial.printf("[PERF][SYSTEM] update END duration=%llu\n",
+					  static_cast<unsigned long long>(utils::Timer::millis() - updateStartMs));
+	}
 }
 
 #if defined(FORTICO_ENABLE_CONTROL_TIMING) && FORTICO_ENABLE_CONTROL_TIMING

@@ -225,12 +225,12 @@ void handleSerialProvisioning(
     fortico::services::StorageService& storageService)
 {
     const bool alreadyProvisioned = provisioningService.isProvisioned();
-    const uint32_t timeoutMs = alreadyProvisioned ? 5000U : 30000U;
+    const uint32_t timeoutMs = alreadyProvisioned ? 15000U : 30000U;
 
     if (!alreadyProvisioned) {
         Serial.println(F("[PROV] Device unprovisioned. Waiting 30s for PROV payload on Serial..."));
     } else {
-        Serial.println(F("[PROV] Device provisioned. Waiting 5s for serial commands..."));
+        Serial.println(F("[PROV] Device provisioned. Waiting 15s for serial commands..."));
     }
     Serial.println(F("PROV:READY"));
 

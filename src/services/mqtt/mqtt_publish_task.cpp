@@ -4,6 +4,10 @@
 #include "app/connectivity_task/network_wait_policy.hpp"
 #include "utils/timer_utils.h"
 
+#ifdef ESP32_TARGET
+#include <Arduino.h>
+#endif
+
 namespace fortico {
 namespace services {
 
@@ -78,6 +82,19 @@ void MqttPublishTask::taskEntry(void* context)
     static_cast<MqttPublishTask*>(context)->run();
 }
 
+void MqttPublishTask::cooperateWithOutbox(void* context)
+{
+    MqttPublishTask* task = static_cast<MqttPublishTask*>(context);
+    if (task->_watchdog != nullptr) {
+        task->_watchdog->feed(xTaskGetCurrentTaskHandle());
+    }
+#ifdef ESP32_TARGET
+    vTaskDelay(pdMS_TO_TICKS(5U));
+#else
+    vTaskDelay(1U);
+#endif
+}
+
 void MqttPublishTask::run()
 {
     if (_startGate == nullptr ||
@@ -91,26 +108,75 @@ void MqttPublishTask::run()
         vTaskDelete(nullptr);
         return;
     }
+    _outbox.setCooperativeCallback(&MqttPublishTask::cooperateWithOutbox, this);
+    const auto checkpoint = [this]() {
+        if (_watchdog != nullptr) {
+            _watchdog->feed(xTaskGetCurrentTaskHandle());
+        }
+#ifdef ESP32_TARGET
+        vTaskDelay(pdMS_TO_TICKS(2U));
+#else
+        vTaskDelay(1U);
+#endif
+    };
+    uint64_t lastPollTraceMs = 0U;
+    uint64_t lastOutboxTraceMs = 0U;
+    uint64_t lastEnqueueTraceMs = 0U;
+    uint64_t lastReplayTraceMs = 0U;
+    uint64_t lastPublishTraceMs = 0U;
+    const auto traceDue = [](uint64_t& lastTraceMs, uint64_t nowMs) {
+        if (nowMs - lastTraceMs < 1000U) return false;
+        lastTraceMs = nowMs;
+        return true;
+    };
     for (;;) {
+        if (_watchdog != nullptr) {
+            _watchdog->feed(xTaskGetCurrentTaskHandle());
+        }
+
         drivers::MqttIncomingMessage incoming{};
-        if (_client.pollIncoming(incoming)) {
+        bool tracePoll = traceDue(lastPollTraceMs, utils::Timer::millis());
+        if (tracePoll) {
+            Serial.println(F("[MQTT][TRACE] pollIncoming START"));
+        }
+        const bool hasIncoming = _client.pollIncoming(incoming);
+        if (tracePoll) {
+            Serial.printf("[MQTT][TRACE] pollIncoming END duration=%llu\n",
+                          static_cast<unsigned long long>(
+                              utils::Timer::millis() - lastPollTraceMs));
+        }
+        if (hasIncoming) {
             _logger.info(logging::TAG_MQTT,
                          "[MQTT][RX] message topic=%s payload_len=%u",
                          incoming.topic,
                          static_cast<unsigned int>(incoming.payloadLength));
             _commandHandler.handle(incoming);
         }
+        checkpoint();
 
-        if (_watchdog != nullptr) {
-            _watchdog->feed(_taskHandle);
-        }
-
-        const uint64_t nowMs = utils::Timer::millis();
+        uint64_t nowMs = utils::Timer::millis();
         if (!_outboxReady && nowMs - _lastOutboxAttemptMs >= 1000U) {
-            _lastOutboxAttemptMs = nowMs;
+            bool traceOutbox = traceDue(lastOutboxTraceMs, nowMs);
+            if (traceOutbox) {
+                Serial.println(F("[MQTT][TRACE] outbox.begin START"));
+            }
+            const uint64_t outboxStartMs = nowMs;
             const OutboxResult beginResult = _outbox.begin();
-            _outboxReady = beginResult == OutboxResult::OK;
-            if (!_outboxReady) {
+            nowMs = utils::Timer::millis();
+            _lastOutboxAttemptMs = nowMs;
+            if (traceOutbox) {
+                Serial.printf("[MQTT][TRACE] outbox.begin END duration=%llu result=%u\n",
+                              static_cast<unsigned long long>(
+                                  nowMs - outboxStartMs),
+                              static_cast<unsigned int>(beginResult));
+            }
+            checkpoint();
+            _outboxReady = beginResult == OutboxResult::OK ||
+                           beginResult == OutboxResult::RECOVERED;
+            if (beginResult == OutboxResult::RECOVERED) {
+                _logger.warn(logging::TAG_MQTT,
+                             "[TELEMETRY][WARN] outbox metadata recovered from retained records");
+            } else if (!_outboxReady) {
                 _logger.error(logging::TAG_MQTT,
                               "[TELEMETRY][ERROR] outbox initialization failed result=%u",
                               static_cast<unsigned int>(beginResult));
@@ -123,12 +189,26 @@ void MqttPublishTask::run()
         }
         if (_outboxReady && _hasPendingTelemetry &&
             nowMs - _lastOutboxAttemptMs >= 1000U) {
-            _lastOutboxAttemptMs = nowMs;
             uint64_t sequence = 0U;
+            bool traceEnqueue =
+                traceDue(lastEnqueueTraceMs, utils::Timer::millis());
+            const uint64_t enqueueStartMs = utils::Timer::millis();
+            if (traceEnqueue) {
+                Serial.println(F("[MQTT][TRACE] outbox.enqueue START"));
+            }
             const OutboxResult enqueueResult = _outbox.enqueue(
                 _pendingTelemetry.topic,
                 reinterpret_cast<const uint8_t*>(_pendingTelemetry.payload),
                 _pendingTelemetry.length, sequence);
+            nowMs = utils::Timer::millis();
+            _lastOutboxAttemptMs = nowMs;
+            if (traceEnqueue) {
+                Serial.printf("[MQTT][TRACE] outbox.enqueue END duration=%llu result=%u\n",
+                              static_cast<unsigned long long>(
+                                  utils::Timer::millis() - enqueueStartMs),
+                              static_cast<unsigned int>(enqueueResult));
+            }
+            checkpoint();
             if (enqueueResult == OutboxResult::OK) {
                 _logger.info(logging::TAG_MQTT,
                              "[TELEMETRY][OUTBOX] persisted seq=%llu topic=%s",
@@ -147,8 +227,21 @@ void MqttPublishTask::run()
             nowMs - _lastTelemetryReplayMs >= 100U) {
             _lastTelemetryReplayMs = nowMs;
             ReplayContext context{this};
+            bool traceReplay =
+                traceDue(lastReplayTraceMs, utils::Timer::millis());
+            const uint64_t replayStartMs = utils::Timer::millis();
+            if (traceReplay) {
+                Serial.println(F("[MQTT][TRACE] outbox.publishNext START"));
+            }
             const OutboxResult replayResult = _outbox.publishNext(
                 &MqttPublishTask::publishOutboxRecord, &context);
+            if (traceReplay) {
+                Serial.printf("[MQTT][TRACE] outbox.publishNext END duration=%llu result=%u\n",
+                              static_cast<unsigned long long>(
+                                  utils::Timer::millis() - replayStartMs),
+                              static_cast<unsigned int>(replayResult));
+            }
+            checkpoint();
             if (replayResult != OutboxResult::OK &&
                 replayResult != OutboxResult::EMPTY) {
                 _logger.error(logging::TAG_MQTT,
@@ -160,13 +253,25 @@ void MqttPublishTask::run()
         if (!_hasPendingGeneral &&
             !_queue.receive(_pendingGeneral)) {
             drivers::MqttIncomingMessage retry{};
-            if (_client.pollIncoming(retry)) {
+            tracePoll = traceDue(lastPollTraceMs, utils::Timer::millis());
+            if (tracePoll) {
+                Serial.println(F("[MQTT][TRACE] retry pollIncoming START"));
+            }
+            const uint64_t retryPollStartMs = utils::Timer::millis();
+            const bool hasRetry = _client.pollIncoming(retry);
+            if (tracePoll) {
+                Serial.printf("[MQTT][TRACE] retry pollIncoming END duration=%llu\n",
+                              static_cast<unsigned long long>(
+                                  utils::Timer::millis() - retryPollStartMs));
+            }
+            if (hasRetry) {
                 _logger.info(logging::TAG_MQTT,
                              "[MQTT][RX] message topic=%s payload_len=%u",
                              retry.topic,
                              static_cast<unsigned int>(retry.payloadLength));
                 _commandHandler.handle(retry);
             }
+            checkpoint();
             vTaskDelay(pdMS_TO_TICKS(10U));
             continue;
         }
@@ -178,15 +283,28 @@ void MqttPublishTask::run()
         }
         _lastGeneralPublishAttemptMs = nowMs;
         const uint64_t startMs = utils::Timer::millis();
+        bool tracePublish =
+            traceDue(lastPublishTraceMs, startMs);
+        if (tracePublish) {
+            Serial.println(F("[MQTT][TRACE] client.publish START"));
+        }
         _logger.info(logging::TAG_MQTT,
                      "[PERF][MQTT_TASK] publish START topic=%s",
                      _pendingGeneral.topic);
         const bool published = _client.publish(
             _pendingGeneral.topic, _pendingGeneral.payload,
             _pendingGeneral.length);
+        const uint64_t publishDurationMs =
+            utils::Timer::millis() - startMs;
+        if (tracePublish) {
+            Serial.printf("[MQTT][TRACE] client.publish END duration=%llu result=%s\n",
+                          static_cast<unsigned long long>(publishDurationMs),
+                          published ? "true" : "false");
+        }
+        checkpoint();
         _logger.info(logging::TAG_MQTT,
                      "[PERF][MQTT_TASK] publish END duration=%llu result=%s",
-                     static_cast<unsigned long long>(utils::Timer::millis() - startMs),
+                     static_cast<unsigned long long>(publishDurationMs),
                      published ? "true" : "false");
         if (published) {
             _hasPendingGeneral = false;
@@ -205,6 +323,8 @@ void MqttPublishTask::run()
                          static_cast<unsigned int>(afterPublish.payloadLength));
             _commandHandler.handle(afterPublish);
         }
+        checkpoint();
+        vTaskDelay(pdMS_TO_TICKS(10U));
     }
 }
 #endif

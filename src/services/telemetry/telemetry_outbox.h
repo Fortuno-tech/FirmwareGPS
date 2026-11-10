@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -21,6 +22,7 @@ enum class OutboxResult : uint8_t {
     IO_ERROR,
     CORRUPT,
     SEQUENCE_EXHAUSTED,
+    RECOVERED,
 };
 
 enum class OutboxFullPolicy : uint8_t {
@@ -30,7 +32,16 @@ enum class OutboxFullPolicy : uint8_t {
 
 class OutboxStorage {
 public:
+    using CooperativeCallback = void (*)(void* context);
+
     virtual ~OutboxStorage() = default;
+
+    virtual void setCooperativeCallback(CooperativeCallback callback,
+                                        void* context)
+    {
+        (void)callback;
+        (void)context;
+    }
 
     virtual bool createDirectory(const char* path) = 0;
     virtual bool listFiles(const char* path,
@@ -58,6 +69,8 @@ public:
     TelemetryOutbox(OutboxStorage& storage, const char* directory,
                     OutboxFullPolicy fullPolicy = OutboxFullPolicy::REJECT_NEW);
 
+    void setCooperativeCallback(OutboxStorage::CooperativeCallback callback,
+                                void* context);
     OutboxResult begin();
     OutboxResult enqueue(const char* topic, const uint8_t* payload,
                          size_t length, uint64_t& sequence);
@@ -67,12 +80,20 @@ public:
                              uint64_t* publishedSequence = nullptr);
 
 private:
-    bool loadMetadata(uint64_t& highWater, int& activeSlot,
-                      bool& metadataExists);
+    enum class MetadataLoadResult : uint8_t {
+        OK,
+        MISSING,
+        CORRUPT,
+        IO_ERROR,
+    };
+
+    MetadataLoadResult loadMetadata(uint64_t& highWater, int& activeSlot);
     bool persistMetadata(uint64_t highWater, int activeSlot);
-    bool recoverFiles(uint64_t& highestSequence, bool& hasRecord);
+    bool recoverFiles(uint64_t& highestSequence, bool& hasRecord,
+                      std::deque<uint64_t>& recordSequences);
     bool readRecord(const std::string& path, OutboxMessage& message);
     bool makeRoom(size_t requiredBytes);
+    void cooperate() const;
     bool parseRecordName(const std::string& name, uint64_t& sequence,
                          bool& temporary) const;
     std::string recordPath(uint64_t sequence, const char* suffix) const;
@@ -80,9 +101,12 @@ private:
 
     OutboxStorage& _storage;
     std::string _directory;
+    OutboxStorage::CooperativeCallback _cooperativeCallback;
+    void* _cooperativeContext;
     uint64_t _highWater = 0U;
     int _activeMetadataSlot = -1;
     OutboxFullPolicy _fullPolicy;
+    std::deque<uint64_t> _recordSequences;
     bool _ready = false;
 };
 

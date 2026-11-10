@@ -1,8 +1,10 @@
 #include <unity.h>
 
 #include "app/connectivity_task/connectivity_request_mailbox.h"
+#include "app/connectivity_task/network_wait_policy.hpp"
 
 using fortico::app::ConnectivityRequestMailbox;
+using fortico::app::network_wait::retryDue;
 
 namespace {
 
@@ -34,6 +36,14 @@ void testReconnectRequestCanBeReissuedAfterLongAttempt()
 	TEST_ASSERT_FALSE(mailbox.takeReconnectRequest());
 }
 
+void testFailedGnssStartRetryIsRateLimitedAndWrapSafe()
+{
+	TEST_ASSERT_TRUE(retryDue(false, 0U, 100U, 10000U));
+	TEST_ASSERT_FALSE(retryDue(true, 100U, 10099U, 10000U));
+	TEST_ASSERT_TRUE(retryDue(true, 100U, 10100U, 10000U));
+	TEST_ASSERT_TRUE(retryDue(true, 0xFFFFFF00U, 0x00002610U, 10000U));
+}
+
 }  // namespace
 
 void setUp() {}
@@ -44,5 +54,6 @@ int main()
 	UNITY_BEGIN();
 	RUN_TEST(testControlCyclesContinueWhileNetworkWorkerIsUnavailable);
 	RUN_TEST(testReconnectRequestCanBeReissuedAfterLongAttempt);
+	RUN_TEST(testFailedGnssStartRetryIsRateLimitedAndWrapSafe);
 	return UNITY_END();
 }

@@ -11,8 +11,9 @@ namespace services {
 class SdOutboxStorage final : public OutboxStorage {
 public:
     explicit SdOutboxStorage(fs::SDFS& filesystem) : _filesystem(filesystem) {}
-    
 
+    void setCooperativeCallback(CooperativeCallback callback,
+                                void* context) override;
     bool createDirectory(const char* path) override;
     bool listFiles(const char* path,
                    std::vector<std::string>& names) override;
@@ -27,6 +28,8 @@ public:
 
 private:
     fs::SDFS& _filesystem;
+    CooperativeCallback _cooperativeCallback = nullptr;
+    void* _cooperativeContext = nullptr;
 };
 
 }  // namespace services

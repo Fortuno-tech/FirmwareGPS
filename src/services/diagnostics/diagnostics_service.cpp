@@ -9,13 +9,15 @@ DiagnosticsService::DiagnosticsService(managers::DiagnosticsManager& manager,
 									   core::Diagnostics& diagnostics,
 									   interfaces::IPublisher* publisher)
 	: _manager(manager), _diagnostics(diagnostics), _publisher(publisher),
-	  _running(false) {}
+	  _running(false), _lastHealthyState(true), _lastWarningPublishedMs(0U) {}
 
 bool DiagnosticsService::start()
 {
 	_diagnostics.init();
 	_manager.init();
 	_running = true;
+	_lastHealthyState = true;
+	_lastWarningPublishedMs = 0U;
 	return true;
 }
 
@@ -33,10 +35,21 @@ void DiagnosticsService::update()
 							   health.i2cConsecutiveFailures,
 							   health.sim7600ConsecutiveFailures);
 	_manager.update();
-	if (_publisher != nullptr && !_manager.allHealthy()) {
-		_publisher->publish({constants::EventID::DIAGNOSTIC_WARNING,
-							 utils::Timer::millis(), 0U});
+
+	const bool isHealthy = _manager.allHealthy();
+	const uint64_t nowMs = utils::Timer::millis();
+	constexpr uint64_t kWarningIntervalMs = 30000U;
+
+	if (_publisher != nullptr && !isHealthy) {
+		const bool stateTransition = _lastHealthyState;
+		const bool intervalElapsed = (nowMs - _lastWarningPublishedMs >= kWarningIntervalMs);
+		if (stateTransition || intervalElapsed) {
+			_lastWarningPublishedMs = nowMs;
+			_publisher->publish({constants::EventID::DIAGNOSTIC_WARNING,
+								 nowMs, 0U});
+		}
 	}
+	_lastHealthyState = isHealthy;
 }
 
 types::DiagnosticReport DiagnosticsService::report() const
