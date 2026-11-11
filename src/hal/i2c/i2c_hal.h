@@ -24,6 +24,7 @@ public:
 
     bool lock(uint32_t timeoutMs);
     void unlock();
+    bool recover();
 
 #ifdef ESP32_TARGET
     TwoWire& native();

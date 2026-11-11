@@ -29,6 +29,8 @@ constexpr uint32_t RFID_READ_TIMEOUT_MS = 500;
 constexpr uint32_t RTC_POLL_INTERVAL_MS = 1800000UL;
 /// Vérification/synchronisation RTC depuis le réseau cellulaire toutes les 2 h.
 constexpr uint32_t NETWORK_TIME_SYNC_INTERVAL_MS = 7200000UL;
+/// Réessayer la synchronisation RTC après un échec transitoire SIM7600.
+constexpr uint32_t NETWORK_TIME_SYNC_RETRY_INTERVAL_MS = 30000UL;
 
 /// Nombre d'echecs I2C consecutifs avant de declarer le peripherique
 /// PERIPH_DEGRADED (RTC ou RFID)

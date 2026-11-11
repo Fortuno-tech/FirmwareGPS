@@ -74,7 +74,7 @@ private:
 	bool processProvisioningRequest();
 	bool attemptNetworkConnection();
 	bool attemptMqttConnection();
-	void synchronizeRtc();
+	bool synchronizeRtc();
 	void publishStatus(bool networkConnected, bool mqttConnected);
 
 	services::Sim7600Service& _sim7600Service;

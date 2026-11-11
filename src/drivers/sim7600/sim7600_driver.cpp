@@ -699,8 +699,11 @@ bool Sim7600Driver::getNetworkDateTime(RtcDateTime& dateTime)
 	char response[128]{};
 	if (!sendCommand("AT+CCLK?", response, sizeof(response),
 					hardware::SIM7600_AT_TIMEOUT_MS)) {
+		Serial.printf("[SIM7600][TIME] AT+CCLK echoue, failure=%u\n",
+					  static_cast<unsigned>(_lastCommandFailure));
 		return false;
 	}
+	Serial.printf("[SIM7600][TIME] AT+CCLK response=%s\n", response);
 	unsigned int year = 0U;
 	unsigned int month = 0U;
 	unsigned int day = 0U;
@@ -710,7 +713,10 @@ bool Sim7600Driver::getNetworkDateTime(RtcDateTime& dateTime)
 	const char* timeText = std::strchr(response, '"');
 	char timezoneSign = '\0';
 	unsigned int timezoneQuarters = 0U;
-	if (timeText == nullptr) return false;
+	if (timeText == nullptr) {
+		Serial.println("[SIM7600][TIME] reponse AT+CCLK sans horodatage");
+		return false;
+	}
 	const int fieldsWithTimezone = std::sscanf(
 		timeText + 1, "%u/%u/%u,%u:%u:%u%c%u",
 		&year, &month, &day, &hour, &minute, &second,
@@ -719,10 +725,14 @@ bool Sim7600Driver::getNetworkDateTime(RtcDateTime& dateTime)
 		const int fieldsWithoutTimezone = std::sscanf(
 			timeText + 1, "%u/%u/%u,%u:%u:%u",
 			&year, &month, &day, &hour, &minute, &second);
-		if (fieldsWithoutTimezone != 6) return false;
+		if (fieldsWithoutTimezone != 6) {
+			Serial.println("[SIM7600][TIME] format AT+CCLK invalide");
+			return false;
+		}
 		timezoneSign = '+';
 		timezoneQuarters = 0U;
 	} else if ((timezoneSign != '+' && timezoneSign != '-') || timezoneQuarters > 96U) {
+		Serial.println("[SIM7600][TIME] fuseau AT+CCLK invalide");
 		return false;
 	}
 	RtcDateTime value{
@@ -732,6 +742,7 @@ bool Sim7600Driver::getNetworkDateTime(RtcDateTime& dateTime)
 	if (value.year < 2000U || value.year > 2099U || value.month < 1U ||
 		value.month > 12U || value.day < 1U || value.day > 31U ||
 		value.hour > 23U || value.minute > 59U || value.second > 59U) {
+		Serial.println("[SIM7600][TIME] champs AT+CCLK hors plage");
 		return false;
 	}
 	int offsetMinutes = static_cast<int>(timezoneQuarters) * 15;

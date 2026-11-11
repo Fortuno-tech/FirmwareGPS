@@ -8,6 +8,22 @@
 
 namespace fortico {
 namespace services {
+namespace {
+void warnUnavailableRtcTime(const drivers::RtcDriver& rtc)
+{
+    static uint32_t lastWarningMs = 0U;
+    static drivers::RtcReadStatus lastWarningStatus =
+        drivers::RtcReadStatus::NOT_READY;
+    const drivers::RtcReadStatus status = rtc.lastReadStatus();
+    const uint32_t nowMs = millis();
+    if (status != lastWarningStatus || nowMs - lastWarningMs >= 30000U) {
+		Serial.printf("[WARN][RTC] timestamp UTC indisponible: %s\n",
+					  drivers::RtcDriver::readStatusName(status));
+        lastWarningMs = nowMs;
+        lastWarningStatus = status;
+    }
+}
+}
 
 bool MqttContext::build(MqttDeviceContext& context,
                         const drivers::RtcDriver& rtc)
@@ -19,9 +35,13 @@ bool MqttContext::build(MqttDeviceContext& context,
     if (!MqttIdentity::deviceId(context.deviceId, sizeof(context.deviceId))) {
         return false;
     }
+    if (!rtc.hasReliableTime()) {
+        warnUnavailableRtcTime(rtc);
+        return true;
+    }
     drivers::RtcDateTime dateTime{};
-    if (!const_cast<drivers::RtcDriver&>(rtc).readDateTime(dateTime)) {
-		Serial.println("[WARN][RTC] timestamp UTC indisponible");
+    if (!rtc.getTrustedDateTime(dateTime)) {
+        warnUnavailableRtcTime(rtc);
         return true;
     }
     context.timestampValid = MqttTimestamp::format(

@@ -235,6 +235,7 @@ void ConnectivityTask::run()
 	bool networkCheckAttempted = false;
 	bool mqttAttempted = false;
 	bool timeSyncAttempted = false;
+	bool timeSyncSucceeded = false;
 	bool gpsAttempted = false;
 	bool gpsStarted = false;
 	uint32_t lastGpsAttemptMs = 0U;
@@ -381,16 +382,20 @@ void ConnectivityTask::run()
 					publishStatus(true, false);
 				}
 
+				const uint32_t timeSyncIntervalMs = timeSyncSucceeded
+					? hardware::NETWORK_TIME_SYNC_INTERVAL_MS
+					: hardware::NETWORK_TIME_SYNC_RETRY_INTERVAL_MS;
 				if (!timeSyncAttempted ||
-					nowMs - lastTimeSyncMs >=
-						hardware::NETWORK_TIME_SYNC_INTERVAL_MS) {
+					nowMs - lastTimeSyncMs >= timeSyncIntervalMs) {
 					timeSyncAttempted = true;
 					lastTimeSyncMs = nowMs;
 					forticoConnectivityBreadcrumb =
 						core::watchdog_diagnostics::CONNECTIVITY_RTC_SYNC;
-					synchronizeRtc();
+					timeSyncSucceeded = synchronizeRtc();
 				}
 			} else {
+				timeSyncAttempted = false;
+				timeSyncSucceeded = false;
 				publishStatus(false, false);
 			}
 			if (gpsStarted) {
@@ -510,22 +515,26 @@ bool ConnectivityTask::attemptMqttConnection()
 	return true;
 }
 
-void ConnectivityTask::synchronizeRtc()
+bool ConnectivityTask::synchronizeRtc()
 {
-	if (!_sim7600Service.isDataConnected()) return;
+	if (!_sim7600Service.isDataConnected()) return false;
 	drivers::RtcDateTime networkTime{};
 	if (!_sim7600Service.getNetworkDateTime(networkTime)) {
 		_logger.warn(logging::TAG_SYSTEM_CONTROLLER,
-					 "synchronisation RTC depuis le reseau impossible");
-		return;
+					 "heure SIM7600 AT+CCLK indisponible ou invalide; nouvel essai dans 30 s");
+		return false;
 	}
 	if (_rtcDriver.setDateTime(networkTime)) {
 		_logger.info(logging::TAG_SYSTEM_CONTROLLER,
-					 "RTC synchronisee depuis l'heure reseau");
+					 "RTC synchronisee depuis l'heure SIM7600");
+		return true;
 	} else {
 		_logger.warn(logging::TAG_SYSTEM_CONTROLLER,
-					 "ecriture de l'heure reseau dans le RTC impossible");
+					 "ecriture RTC impossible: %s; nouvel essai dans 30 s",
+					 drivers::RtcDriver::readStatusName(
+						 _rtcDriver.lastReadStatus()));
 	}
+	return false;
 }
 
 void ConnectivityTask::publishStatus(bool networkIsConnected,

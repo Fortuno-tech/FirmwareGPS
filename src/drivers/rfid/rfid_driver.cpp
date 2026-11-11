@@ -1,6 +1,7 @@
 #include "drivers/rfid/rfid_driver.h"
 
 #include <Arduino.h>
+#include <Wire.h>
 #include <cstdio>
 #include <cstring>
 
@@ -10,6 +11,23 @@
 
 namespace fortico {
 namespace drivers {
+namespace {
+constexpr uint8_t kPn532Preamble = 0x00U;
+constexpr uint8_t kPn532StartCode1 = 0x00U;
+constexpr uint8_t kPn532StartCode2 = 0xFFU;
+constexpr uint8_t kPn532HostToPn532 = 0xD4U;
+constexpr uint8_t kPn532ResponseFromPn532 = 0xD5U;
+constexpr uint8_t kPn532Ready = 0x01U;
+constexpr uint8_t kPn532CommandGetFirmwareVersion = 0x02U;
+constexpr uint8_t kPn532CommandSamConfiguration = 0x14U;
+constexpr uint8_t kPn532CommandInListPassiveTarget = 0x4AU;
+constexpr uint8_t kPn532ResponseInListPassiveTarget = 0x4BU;
+constexpr uint8_t kPn532ResponseSamConfiguration = 0x15U;
+constexpr uint8_t kPn532Ack[] = {0x00U, 0x00U, 0xFFU, 0x00U, 0xFFU, 0x00U};
+constexpr std::size_t kPn532MaxCommandLength = 8U;
+constexpr std::size_t kPn532MaxReadLength = 25U;
+constexpr uint32_t kPn532ReadyPollIntervalMs = 2U;
+}
 
 /* ============================================================
  * CONSTRUCTEUR
@@ -18,7 +36,6 @@ namespace drivers {
 RfidDriver::RfidDriver(hal::I2cHal& i2cHal, core::Logger& logger)
     : _i2cHal(i2cHal), _logger(logger)
 #ifdef ESP32_TARGET
-    , _pn532(pins::PN532_IRQ, pins::PN532_RESET, &i2cHal.native())
     , _irqSemaphore(nullptr)
 #endif
     , _initialized(false)
@@ -48,20 +65,16 @@ bool RfidDriver::waitForPn532Availability(uint32_t timeoutMs, uint32_t pollInter
     const uint32_t startTimeMs = millis();
     TwoWire& wire = _i2cHal.native();
 
-    if (!_i2cHal.lock(hardware::I2C_MUTEX_TIMEOUT_MS)) {
-        return false;
-    }
-    wire.setClock(hardware::I2C_FREQUENCY_HZ);
-    wire.setTimeOut(PN532_I2C_TRANSACTION_TIMEOUT_MS);
-    _i2cHal.unlock();
-
+    uint32_t acquiredAtUs = 0U;
+    uint32_t waitUs = 0U;
     while ((millis() - startTimeMs) < timeoutMs) {
-        if (!_i2cHal.lock(hardware::I2C_MUTEX_TIMEOUT_MS)) {
+        if (!lockI2c("availability-probe", acquiredAtUs, waitUs)) {
             return false;
         }
+        wire.setTimeOut(PN532_I2C_TRANSACTION_TIMEOUT_MS);
         wire.beginTransmission(RFID_PN532_I2C_ADDRESS);
         const bool available = wire.endTransmission() == 0U;
-        _i2cHal.unlock();
+        unlockI2c("availability-probe", acquiredAtUs, waitUs);
         if (available) {
             return true;
         }
@@ -86,52 +99,254 @@ void RfidDriver::performHardwareReset()
     vTaskDelay(pdMS_TO_TICKS(PN532_RESET_HIGH_MS));
 }
 
-void RfidDriver::applyPn532I2cSettings()
+bool RfidDriver::lockI2c(
+    const char* operation, uint32_t& acquiredAtUs, uint32_t& waitUs)
 {
-    _i2cHal.native().setClock(hardware::I2C_FREQUENCY_HZ);
-    _i2cHal.native().setTimeOut(PN532_I2C_TRANSACTION_TIMEOUT_MS);
+    const uint32_t waitStartUs = micros();
+    if (!_i2cHal.lock(hardware::I2C_MUTEX_TIMEOUT_MS)) {
+        waitUs = micros() - waitStartUs;
+        _logger.warn(logging::TAG_RFID,
+                     "I2C %s: mutex indisponible apres %lu us",
+                     operation, static_cast<unsigned long>(waitUs));
+        return false;
+    }
+    acquiredAtUs = micros();
+    waitUs = acquiredAtUs - waitStartUs;
+    return true;
+}
+
+void RfidDriver::unlockI2c(
+    const char* operation, uint32_t acquiredAtUs, uint32_t waitUs)
+{
+    const uint32_t holdUs = micros() - acquiredAtUs;
+    _i2cHal.unlock();
+    if (waitUs >= PN532_SLOW_I2C_ACCESS_US ||
+        holdUs >= PN532_SLOW_I2C_ACCESS_US) {
+        _logger.warn(logging::TAG_RFID,
+                     "I2C lent (%s): attente=%lu us detention=%lu us",
+                     operation, static_cast<unsigned long>(waitUs),
+                     static_cast<unsigned long>(holdUs));
+    }
+}
+
+bool RfidDriver::writePn532Data(
+    const uint8_t* data, std::size_t length, const char* operation)
+{
+    if (data == nullptr || length == 0U) return false;
+    uint32_t acquiredAtUs = 0U;
+    uint32_t waitUs = 0U;
+    if (!lockI2c(operation, acquiredAtUs, waitUs)) return false;
+
+    TwoWire& wire = _i2cHal.native();
+    wire.setTimeOut(PN532_I2C_TRANSACTION_TIMEOUT_MS);
+    wire.beginTransmission(RFID_PN532_I2C_ADDRESS);
+    const bool buffered = wire.write(data, length) == length;
+    const bool written = wire.endTransmission() == 0U;
+    unlockI2c(operation, acquiredAtUs, waitUs);
+    return buffered && written;
+}
+
+bool RfidDriver::readPn532Data(
+    uint8_t* data, std::size_t length, const char* operation)
+{
+    if (data == nullptr || length == 0U || length > kPn532MaxReadLength) {
+        return false;
+    }
+    uint32_t acquiredAtUs = 0U;
+    uint32_t waitUs = 0U;
+    if (!lockI2c(operation, acquiredAtUs, waitUs)) return false;
+
+    TwoWire& wire = _i2cHal.native();
+    wire.setTimeOut(PN532_I2C_TRANSACTION_TIMEOUT_MS);
+    const size_t requested = length + 1U;
+    const size_t received = wire.requestFrom(
+        static_cast<int>(RFID_PN532_I2C_ADDRESS),
+        static_cast<int>(requested));
+    bool read = received == requested;
+    if (read) {
+        const uint8_t ready = static_cast<uint8_t>(wire.read());
+        read = ready == kPn532Ready;
+        for (std::size_t index = 0U; read && index < length; ++index) {
+            if (wire.available() == 0) {
+                read = false;
+                break;
+            }
+            data[index] = static_cast<uint8_t>(wire.read());
+        }
+    }
+    unlockI2c(operation, acquiredAtUs, waitUs);
+    return read;
+}
+
+bool RfidDriver::waitPn532Ready(uint32_t timeoutMs)
+{
+    const uint32_t startTimeMs = millis();
+    bool recoveryUsed = false;
+    do {
+        bool ready = false;
+        if (!readPn532Ready(ready)) {
+            if (recoveryUsed) {
+                _logger.error(logging::TAG_RFID,
+                              "poll READY I2C toujours en echec apres recuperation");
+                return false;
+            }
+            recoveryUsed = true;
+            if (!_i2cHal.recover()) {
+                _logger.error(logging::TAG_RFID,
+                              "recuperation du bus I2C echouee apres timeout READY");
+                return false;
+            }
+            _logger.warn(logging::TAG_RFID,
+                         "bus I2C recupere apres erreur READY; nouvel essai unique");
+            if (!readPn532Ready(ready)) {
+                _logger.error(logging::TAG_RFID,
+                              "poll READY I2C echoue apres nouvel essai");
+                return false;
+            }
+        }
+        if (ready) return true;
+        vTaskDelay(pdMS_TO_TICKS(kPn532ReadyPollIntervalMs));
+    } while ((millis() - startTimeMs) < timeoutMs);
+    return false;
+}
+
+bool RfidDriver::readPn532Ready(bool& ready)
+{
+    ready = false;
+    uint32_t acquiredAtUs = 0U;
+    uint32_t waitUs = 0U;
+    if (!lockI2c("ready-poll", acquiredAtUs, waitUs)) return false;
+
+    TwoWire& wire = _i2cHal.native();
+    wire.setTimeOut(PN532_READY_POLL_TIMEOUT_MS);
+    const size_t received = wire.requestFrom(
+        static_cast<int>(RFID_PN532_I2C_ADDRESS), 1);
+    const bool transactionSucceeded = received == 1U &&
+        wire.available() > 0;
+    if (transactionSucceeded) {
+        ready = static_cast<uint8_t>(wire.read()) == kPn532Ready;
+    }
+    unlockI2c("ready-poll", acquiredAtUs, waitUs);
+    return transactionSucceeded;
+}
+
+bool RfidDriver::executePn532Command(
+    const uint8_t* command, std::size_t commandLength,
+    uint8_t* response, std::size_t responseLength,
+    uint32_t timeoutMs, bool waitForResponse)
+{
+    if (command == nullptr || commandLength == 0U ||
+        commandLength > kPn532MaxCommandLength ||
+        (waitForResponse &&
+         (response == nullptr || responseLength == 0U ||
+          responseLength > kPn532MaxReadLength))) {
+        return false;
+    }
+
+    uint8_t packet[kPn532MaxCommandLength + 8U]{};
+    const uint8_t frameLength = static_cast<uint8_t>(commandLength + 1U);
+    packet[0] = kPn532Preamble;
+    packet[1] = kPn532StartCode1;
+    packet[2] = kPn532StartCode2;
+    packet[3] = frameLength;
+    packet[4] = static_cast<uint8_t>(~frameLength + 1U);
+    packet[5] = kPn532HostToPn532;
+    uint8_t checksum = kPn532HostToPn532;
+    for (std::size_t index = 0U; index < commandLength; ++index) {
+        packet[6U + index] = command[index];
+        checksum = static_cast<uint8_t>(checksum + command[index]);
+    }
+    packet[6U + commandLength] = static_cast<uint8_t>(~checksum + 1U);
+    packet[7U + commandLength] = 0x00U;
+    const std::size_t packetLength = commandLength + 8U;
+
+    if (!writePn532Data(packet, packetLength, "command-write")) return false;
+    vTaskDelay(pdMS_TO_TICKS(1U));
+    if (!waitPn532Ready(timeoutMs)) return false;
+
+    uint8_t acknowledgement[sizeof(kPn532Ack)]{};
+    if (!readPn532Data(
+            acknowledgement, sizeof(acknowledgement), "ack-read") ||
+        std::memcmp(acknowledgement, kPn532Ack,
+                    sizeof(kPn532Ack)) != 0) {
+        return false;
+    }
+    if (!waitForResponse) return true;
+
+    vTaskDelay(pdMS_TO_TICKS(1U));
+    return waitPn532Ready(timeoutMs) &&
+        readPn532Data(response, responseLength, "response-read");
+}
+
+bool RfidDriver::validatePn532Frame(
+    const uint8_t* frame, std::size_t frameSize,
+    uint8_t responseCommand) const
+{
+    if (frame == nullptr || frameSize < 9U ||
+        frame[0] != kPn532Preamble ||
+        frame[1] != kPn532StartCode1 ||
+        frame[2] != kPn532StartCode2 ||
+        frame[5] != kPn532ResponseFromPn532 ||
+        frame[6] != responseCommand) {
+        return false;
+    }
+
+    const std::size_t payloadLength = frame[3];
+    if (payloadLength < 2U || payloadLength + 7U > frameSize ||
+        static_cast<uint8_t>(frame[3] + frame[4]) != 0U ||
+        frame[6U + payloadLength] != 0U) {
+        return false;
+    }
+
+    uint8_t checksum = 0U;
+    for (std::size_t index = 5U; index <= 5U + payloadLength; ++index) {
+        checksum = static_cast<uint8_t>(checksum + frame[index]);
+    }
+    return checksum == 0U;
 }
 
 bool RfidDriver::configurePn532()
 {
-    if (!_i2cHal.lock(hardware::I2C_MUTEX_TIMEOUT_MS)) {
-        _logger.error(logging::TAG_RFID, "Mutex I2C indisponible lors de la configuration");
-        return false;
-    }
-
-    applyPn532I2cSettings();
-
-    if (!_pn532.begin()) {
-        _i2cHal.unlock();
-        _logger.error(logging::TAG_RFID, "PN532 begin() a echoue");
-        return false;
-    }
-
-    pinMode(pins::PN532_IRQ, INPUT_PULLUP);
-
-    applyPn532I2cSettings();
-    const uint32_t firmwareVersion = _pn532.getFirmwareVersion();
-    if (firmwareVersion == 0U) {
-        _i2cHal.unlock();
+    const uint8_t firmwareCommand[] = {kPn532CommandGetFirmwareVersion};
+    uint8_t firmwareResponse[13]{};
+    if (!executePn532Command(
+            firmwareCommand, sizeof(firmwareCommand), firmwareResponse,
+            sizeof(firmwareResponse), PN532_DETECTION_TIMEOUT_MS, true) ||
+        !validatePn532Frame(firmwareResponse, sizeof(firmwareResponse), 0x03U)) {
         _logger.error(logging::TAG_RFID, "Firmware PN532 non detecte");
         return false;
     }
 
-    _logger.info(logging::TAG_RFID, "PN532 firmware: 0x%08lX", static_cast<unsigned long>(firmwareVersion));
+    const uint32_t firmwareVersion =
+        (static_cast<uint32_t>(firmwareResponse[7]) << 24U) |
+        (static_cast<uint32_t>(firmwareResponse[8]) << 16U) |
+        (static_cast<uint32_t>(firmwareResponse[9]) << 8U) |
+        static_cast<uint32_t>(firmwareResponse[10]);
+    _logger.info(logging::TAG_RFID, "PN532 firmware: 0x%08lX",
+                 static_cast<unsigned long>(firmwareVersion));
 
-    applyPn532I2cSettings();
-    if (!_pn532.SAMConfig()) {
-        _i2cHal.unlock();
+    const uint8_t samCommand[] = {
+        kPn532CommandSamConfiguration, 0x01U, 0x14U, 0x01U};
+    uint8_t samResponse[9]{};
+    if (!executePn532Command(
+            samCommand, sizeof(samCommand), samResponse,
+            sizeof(samResponse), PN532_DETECTION_TIMEOUT_MS, true) ||
+        !validatePn532Frame(
+            samResponse, sizeof(samResponse),
+            kPn532ResponseSamConfiguration)) {
         _logger.error(logging::TAG_RFID, "SAMConfig() a echoue");
         return false;
     }
 
-    applyPn532I2cSettings();
-    _pn532.startPassiveTargetIDDetection(PN532_MIFARE_ISO14443A);
-
-    _i2cHal.unlock();
-
-    vTaskDelay(pdMS_TO_TICKS(50U));
+    const uint8_t detectCommand[] = {
+        kPn532CommandInListPassiveTarget, 0x01U, 0x00U};
+    if (!executePn532Command(
+            detectCommand, sizeof(detectCommand), nullptr, 0U,
+            PN532_DETECTION_TIMEOUT_MS, false)) {
+        _logger.error(logging::TAG_RFID,
+                      "demarrage detection passive PN532 echoue");
+        return false;
+    }
 
     _logger.info(logging::TAG_RFID, "PN532 configure et en ecoute passive");
     return true;
@@ -153,10 +368,16 @@ constants::ErrorCode RfidDriver::init()
 
     if (_irqSemaphore == nullptr) {
         _irqSemaphore = xSemaphoreCreateBinary();
+        if (_irqSemaphore == nullptr) {
+            _logger.error(logging::TAG_RFID,
+                          "creation semaphore IRQ PN532 echouee");
+            return constants::ErrorCode::RFID_FAILURE;
+        }
     }
 
     attachInterruptArg(pins::PN532_IRQ, &RfidDriver::irqHandler, this, FALLING);
 
+    performHardwareReset();
     if (!waitForPn532Availability(PN532_DETECTION_TIMEOUT_MS, PN532_DETECTION_POLL_MS)) {
         _logger.error(logging::TAG_RFID, "PN532 absent sur le bus I2C");
         return constants::ErrorCode::RFID_FAILURE;
@@ -213,23 +434,53 @@ bool RfidDriver::readUid(uint8_t* uid, uint8_t& uidLength, uint32_t timeoutMs)
     }
 
 #ifdef ESP32_TARGET
-    if (xSemaphoreTake(_irqSemaphore, pdMS_TO_TICKS(timeoutMs)) != pdTRUE) {
-        return false;
+    const uint32_t waitStartedMs = millis();
+    bool responseReady = false;
+    while ((millis() - waitStartedMs) < timeoutMs) {
+        const uint32_t elapsedMs = millis() - waitStartedMs;
+        const uint32_t remainingMs = timeoutMs - elapsedMs;
+        if (xSemaphoreTake(
+                _irqSemaphore, pdMS_TO_TICKS(remainingMs)) != pdTRUE) {
+            return false;
+        }
+        const uint32_t readyWaitMs =
+            remainingMs < PN532_DETECTION_TIMEOUT_MS
+                ? remainingMs : PN532_DETECTION_TIMEOUT_MS;
+        if (waitPn532Ready(readyWaitMs)) {
+            responseReady = true;
+            break;
+        }
+    }
+    if (!responseReady) return false;
+
+    uint8_t response[kPn532MaxReadLength]{};
+    const bool readSuccess = readPn532Data(
+        response, sizeof(response), "target-response-read");
+    bool detected = readSuccess &&
+        validatePn532Frame(response, sizeof(response),
+                           kPn532ResponseInListPassiveTarget) &&
+        response[7] == 1U;
+    if (detected) {
+        const uint8_t detectedLength = response[12];
+        if (detectedLength == 0U || detectedLength > 10U ||
+            static_cast<std::size_t>(detectedLength) + 14U > sizeof(response)) {
+            detected = false;
+        } else {
+            std::memcpy(uid, response + 13U, detectedLength);
+            uidLength = detectedLength;
+        }
     }
 
-    if (!_i2cHal.lock(hardware::I2C_MUTEX_TIMEOUT_MS)) {
-        return false;
+    const uint8_t detectCommand[] = {
+        kPn532CommandInListPassiveTarget, 0x01U, 0x00U};
+    const bool restarted = executePn532Command(
+        detectCommand, sizeof(detectCommand), nullptr, 0U,
+        PN532_DETECTION_TIMEOUT_MS, false);
+    if (!restarted) {
+        _logger.warn(logging::TAG_RFID,
+                     "redemarrage detection passive PN532 echoue");
     }
-
-    applyPn532I2cSettings();
-    const bool success = _pn532.readDetectedPassiveTargetID(uid, &uidLength);
-
-    applyPn532I2cSettings();
-    _pn532.startPassiveTargetIDDetection(PN532_MIFARE_ISO14443A);
-
-    _i2cHal.unlock();
-
-    return success && (uidLength > 0U);
+    return detected && (uidLength > 0U);
 #else
     (void)timeoutMs;
     return false;

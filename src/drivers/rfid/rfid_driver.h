@@ -8,7 +8,6 @@
 #include "interfaces/irfid_driver.h"
 
 #ifdef ESP32_TARGET
-#include <Adafruit_PN532.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
@@ -44,11 +43,28 @@ private:
     static constexpr uint32_t PN532_DETECTION_TIMEOUT_MS = 3000U;
     static constexpr uint32_t PN532_DETECTION_POLL_MS = 50U;
     static constexpr uint32_t PN532_I2C_TRANSACTION_TIMEOUT_MS = 50U;
+    static constexpr uint32_t PN532_READY_POLL_TIMEOUT_MS = 10U;
+    static constexpr uint32_t PN532_SLOW_I2C_ACCESS_US = 20000U;
 
     bool waitForPn532Availability(uint32_t timeoutMs, uint32_t pollIntervalMs);
     void configurePins();
     void performHardwareReset();
-    void applyPn532I2cSettings();
+    bool lockI2c(const char* operation, uint32_t& acquiredAtUs, uint32_t& waitUs);
+    void unlockI2c(const char* operation, uint32_t acquiredAtUs, uint32_t waitUs);
+    bool writePn532Data(const uint8_t* data, std::size_t length,
+                        const char* operation);
+    bool readPn532Data(uint8_t* data, std::size_t length,
+                       const char* operation);
+    bool waitPn532Ready(uint32_t timeoutMs);
+    bool readPn532Ready(bool& ready);
+    bool executePn532Command(const uint8_t* command,
+                             std::size_t commandLength,
+                             uint8_t* response,
+                             std::size_t responseLength,
+                             uint32_t timeoutMs,
+                             bool waitForResponse);
+    bool validatePn532Frame(const uint8_t* frame, std::size_t frameSize,
+                            uint8_t responseCommand) const;
     bool configurePn532();
 
 #ifdef ESP32_TARGET
@@ -60,7 +76,6 @@ private:
     core::Logger& _logger;
 
 #ifdef ESP32_TARGET
-    Adafruit_PN532 _pn532;
     SemaphoreHandle_t _irqSemaphore;
 #endif
 

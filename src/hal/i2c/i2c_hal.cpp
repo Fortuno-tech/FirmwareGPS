@@ -1,6 +1,7 @@
 #include "hal/i2c/i2c_hal.h"
 
 #include "config/hardware_config.h"
+#include "config/pin_config.h"
 
 #ifdef ESP32_TARGET
 #include <Arduino.h>
@@ -47,6 +48,57 @@ void I2cHal::unlock() {
     if (mutex_ != nullptr) {
         xSemaphoreGiveRecursive(static_cast<SemaphoreHandle_t>(mutex_));
     }
+#endif
+}
+
+bool I2cHal::recover() {
+#ifdef ESP32_TARGET
+    if (wire_ == nullptr || !initialized_ ||
+        !lock(hardware::I2C_MUTEX_TIMEOUT_MS)) {
+        return false;
+    }
+
+    TwoWire* const wire = wire_;
+    const bool stopped = wire->end();
+    pinMode(sdaPin_, OUTPUT_OPEN_DRAIN);
+    pinMode(sclPin_, OUTPUT_OPEN_DRAIN);
+    digitalWrite(sdaPin_, HIGH);
+    digitalWrite(sclPin_, HIGH);
+    delayMicroseconds(5U);
+
+    bool clockReleased = digitalRead(sclPin_) == HIGH;
+    bool dataReleased = digitalRead(sdaPin_) == HIGH;
+    for (uint8_t pulse = 0U; clockReleased && !dataReleased && pulse < 9U;
+         ++pulse) {
+        digitalWrite(sclPin_, LOW);
+        delayMicroseconds(5U);
+        digitalWrite(sclPin_, HIGH);
+        delayMicroseconds(5U);
+        clockReleased = digitalRead(sclPin_) == HIGH;
+        dataReleased = digitalRead(sdaPin_) == HIGH;
+    }
+
+    if (clockReleased) {
+        digitalWrite(sdaPin_, LOW);
+        delayMicroseconds(5U);
+        digitalWrite(sclPin_, HIGH);
+        delayMicroseconds(5U);
+        digitalWrite(sdaPin_, HIGH);
+        delayMicroseconds(5U);
+    }
+
+    const bool linesReleased =
+        clockReleased && digitalRead(sdaPin_) == HIGH &&
+        digitalRead(sclPin_) == HIGH;
+    const bool restarted = wire->begin(sdaPin_, sclPin_, speedHz_);
+    if (restarted) {
+        wire->setClock(speedHz_);
+        wire->setTimeOut(hardware::I2C_TRANSACTION_MAX_MS);
+    }
+    unlock();
+    return stopped && linesReleased && restarted;
+#else
+    return false;
 #endif
 }
 
