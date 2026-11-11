@@ -277,7 +277,6 @@ bool TelemetryOutbox::persistMetadata(uint64_t highWater, int activeSlot)
 {
     const int nextSlot = activeSlot == 0 ? 1 : 0;
     const std::string path = metadataPath(nextSlot);
-    const std::string temporaryPath = path + ".tmp";
     uint8_t contents[METADATA_SIZE]{};
     write32(contents, METADATA_MAGIC);
     write16(contents + 4U, METADATA_VERSION);
@@ -285,25 +284,17 @@ bool TelemetryOutbox::persistMetadata(uint64_t highWater, int activeSlot)
     write64(contents + 8U, highWater);
     write32(contents + 16U, finishCrc(crc32(contents, 16U)));
 
-    if (!_storage.writeFile(temporaryPath.c_str(), contents, sizeof(contents))) {
-        logStorageFailure("metadata write failed", temporaryPath.c_str());
+    // Keep the active slot intact while truncating and verifying its alternate.
+    if (!_storage.writeFile(path.c_str(), contents, sizeof(contents))) {
+        logStorageFailure("metadata write failed", path.c_str());
         return false;
     }
     std::vector<uint8_t> verification;
     uint64_t verifiedValue = 0U;
-    if (!_storage.readFile(temporaryPath.c_str(), verification) ||
+    if (!_storage.readFile(path.c_str(), verification) ||
         !validMetadata(verification, verifiedValue) ||
         verifiedValue != highWater) {
-        logStorageFailure("metadata verification failed",
-                          temporaryPath.c_str());
-        return false;
-    }
-    if (_storage.exists(path.c_str()) && !_storage.removeFile(path.c_str())) {
-        logStorageFailure("metadata replace failed", path.c_str());
-        return false;
-    }
-    if (!_storage.renameFile(temporaryPath.c_str(), path.c_str())) {
-        logStorageFailure("metadata rename failed", path.c_str());
+        logStorageFailure("metadata verification failed", path.c_str());
         return false;
     }
     _activeMetadataSlot = nextSlot;

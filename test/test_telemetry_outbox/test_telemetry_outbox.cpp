@@ -75,6 +75,13 @@ public:
                    size_t length) override
     {
         files.erase(path);
+        if (failNextWrite) {
+            failNextWrite = false;
+            const size_t partialLength = std::min(length, size_t{4U});
+            files[path] = std::vector<uint8_t>(
+                contents, contents + partialLength);
+            return false;
+        }
         const size_t available = capacity > usedBytes()
                                      ? capacity - usedBytes()
                                      : 0U;
@@ -85,6 +92,7 @@ public:
 
     bool renameFile(const char* from, const char* to) override
     {
+        ++renameFileCallCount;
         const auto file = files.find(from);
         if (file == files.end() || files.count(to) != 0U) {
             return false;
@@ -122,7 +130,9 @@ public:
     std::map<std::string, bool> directories;
     size_t capacity = static_cast<size_t>(-1);
     bool failRemove = false;
+    bool failNextWrite = false;
     bool failCreateDirectory = false;
+    size_t renameFileCallCount = 0U;
     size_t listFilesCallCount = 0U;
     mutable size_t availableBytesCallCount = 0U;
 };
@@ -303,6 +313,38 @@ void testCorruptMetadataSlotRecoversFromOtherSlotAndRecords()
     assert(restarted.enqueue("fleet/unit/alarm", payload, sizeof(payload),
                              third) == OutboxResult::OK);
     assert(third == 3U);
+}
+
+void testMetadataUpdateKeepsPriorSlotValidWhenAlternateWriteFails()
+{
+    MemoryStorage storage;
+    TelemetryOutbox outbox(storage, "/outbox");
+    assert(outbox.begin() == OutboxResult::OK);
+    assert(storage.renameFileCallCount == 0U);
+
+    const uint8_t payload[] = {'m'};
+    uint64_t first = 0U;
+    assert(outbox.enqueue("fleet/unit/telemetry", payload, sizeof(payload),
+                          first) == OutboxResult::OK);
+    assert(first == 1U);
+    assert(storage.renameFileCallCount == 1U);
+
+    storage.failNextWrite = true;
+    uint64_t failedSequence = 0U;
+    assert(outbox.enqueue("fleet/unit/gps", payload, sizeof(payload),
+                          failedSequence) == OutboxResult::IO_ERROR);
+    assert(storage.renameFileCallCount == 1U);
+
+    TelemetryOutbox restarted(storage, "/outbox");
+    assert(restarted.begin() == OutboxResult::OK);
+    OutboxMessage pending;
+    assert(restarted.peek(pending) == OutboxResult::OK);
+    assert(pending.sequence == first);
+
+    uint64_t nextSequence = 0U;
+    assert(restarted.enqueue("fleet/unit/alarm", payload, sizeof(payload),
+                             nextSequence) == OutboxResult::OK);
+    assert(nextSequence == 2U);
 }
 
 void testCorruptMetadataSlotsRecoverSequenceFromRetainedRecords()
@@ -611,6 +653,7 @@ int main()
     RUN_TEST(testRecoveryRunsCooperativeCallbackForEachStoredFile);
     RUN_TEST(testRejectNewPolicyDoesNotScanStorageCapacity);
     RUN_TEST(testCorruptMetadataSlotRecoversFromOtherSlotAndRecords);
+    RUN_TEST(testMetadataUpdateKeepsPriorSlotValidWhenAlternateWriteFails);
     RUN_TEST(testCorruptMetadataSlotsRecoverSequenceFromRetainedRecords);
     RUN_TEST(testFifoReplayAcknowledgesOnlyAfterPublish);
     RUN_TEST(testReplayUsesRecoveredSequenceIndexWithoutRescanningDirectory);
