@@ -2,6 +2,8 @@
 
 #include "config/task_config.h"
 #include "app/connectivity_task/network_wait_policy.hpp"
+#include "core/diagnostics/task_runtime_diagnostics.h"
+#include "core/watchdog/watchdog_diagnostics.h"
 #include "utils/timer_utils.h"
 
 #ifdef ESP32_TARGET
@@ -61,6 +63,9 @@ bool MqttPublishTask::start()
         _taskHandle = nullptr;
         return false;
     }
+    core::reportTaskRuntimeConfiguration("MqttPublishTask", tasks::CORE_NETWORK,
+                                         tasks::MQTT_SERVICE_TASK_PRIORITY,
+                                         _taskHandle);
     if (_watchdog != nullptr &&
         !_watchdog->registerTask(_taskHandle, "MqttPublishTask")) {
         vTaskDelete(_taskHandle);
@@ -147,6 +152,8 @@ void MqttPublishTask::run()
         }
 
         drivers::MqttIncomingMessage incoming{};
+        forticoMqttPublishBreadcrumb =
+            core::watchdog_diagnostics::MQTT_POLL_INCOMING;
         bool tracePoll = traceDue(lastPollTraceMs, utils::Timer::millis());
         if (tracePoll) {
             Serial.println(F("[MQTT][TRACE] pollIncoming START"));
@@ -168,6 +175,8 @@ void MqttPublishTask::run()
 
         uint64_t nowMs = utils::Timer::millis();
         if (!_outboxReady && nowMs - _lastOutboxAttemptMs >= 1000U) {
+            forticoMqttPublishBreadcrumb =
+                core::watchdog_diagnostics::MQTT_OUTBOX_BEGIN;
             bool traceOutbox = traceDue(lastOutboxTraceMs, nowMs);
             if (traceOutbox) {
                 Serial.println(F("[MQTT][TRACE] outbox.begin START"));
@@ -201,6 +210,8 @@ void MqttPublishTask::run()
         }
         if (_outboxReady && _hasPendingTelemetry &&
             nowMs - _lastOutboxAttemptMs >= 1000U) {
+            forticoMqttPublishBreadcrumb =
+                core::watchdog_diagnostics::MQTT_OUTBOX_ENQUEUE;
             uint64_t sequence = 0U;
             bool traceEnqueue =
                 traceDue(lastEnqueueTraceMs, utils::Timer::millis());
@@ -237,6 +248,8 @@ void MqttPublishTask::run()
 
         if (_outboxReady && _client.connected() &&
             nowMs - _lastTelemetryReplayMs >= 100U) {
+            forticoMqttPublishBreadcrumb =
+                core::watchdog_diagnostics::MQTT_OUTBOX_REPLAY;
             _lastTelemetryReplayMs = nowMs;
             ReplayContext context{this};
             bool traceReplay =
@@ -265,6 +278,8 @@ void MqttPublishTask::run()
         if (!_hasPendingGeneral &&
             !_queue.receive(_pendingGeneral)) {
             drivers::MqttIncomingMessage retry{};
+            forticoMqttPublishBreadcrumb =
+                core::watchdog_diagnostics::MQTT_POLL_INCOMING;
             tracePoll = traceDue(lastPollTraceMs, utils::Timer::millis());
             if (tracePoll) {
                 Serial.println(F("[MQTT][TRACE] retry pollIncoming START"));
@@ -294,6 +309,8 @@ void MqttPublishTask::run()
             continue;
         }
         _lastGeneralPublishAttemptMs = nowMs;
+        forticoMqttPublishBreadcrumb =
+            core::watchdog_diagnostics::MQTT_PUBLISH_GENERAL;
         const uint64_t startMs = utils::Timer::millis();
         bool tracePublish =
             traceDue(lastPublishTraceMs, startMs);
@@ -328,6 +345,8 @@ void MqttPublishTask::run()
         }
 
         drivers::MqttIncomingMessage afterPublish{};
+        forticoMqttPublishBreadcrumb =
+            core::watchdog_diagnostics::MQTT_POLL_INCOMING;
         if (_client.pollIncoming(afterPublish)) {
             _logger.info(logging::TAG_MQTT,
                          "[MQTT][RX] message topic=%s payload_len=%u",

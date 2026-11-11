@@ -7,7 +7,13 @@
 #include <cstdio>
 #include <cstring>
 
+#ifdef ESP32_TARGET
+#include <Arduino.h>
+#endif
+
+#include "core/diagnostics/task_runtime_diagnostics.h"
 #include "core/watchdog/watchdog.h"
+#include "core/watchdog/watchdog_diagnostics.h"
 #include "utils/timer_utils.h"
 
 namespace fortico {
@@ -64,6 +70,10 @@ bool Logger::start() {
         &_taskHandle,
         tasks::CORE_NETWORK);  // Core 0, Document 07 §1
 
+    if (result == pdTRUE) {
+        reportTaskRuntimeConfiguration("LoggerTask", tasks::CORE_NETWORK,
+                                       tasks::LOGGER_TASK_PRIORITY, _taskHandle);
+    }
     return result == pdTRUE;
 }
 
@@ -158,13 +168,34 @@ void Logger::taskEntry(void* param) {
 }
 
 void Logger::run() {
+    uint32_t lastMetricsMs = utils::Timer::millis();
+    uint32_t maximumQueueDelayMs = 0U;
     for (;;) {
         LogEntry entry{};
         if (xQueueReceive(_queue, &entry, pdMS_TO_TICKS(100U)) == pdTRUE) {
+            const uint32_t queueDelayMs =
+                utils::Timer::millis() - entry.timestampMs;
+            if (queueDelayMs > maximumQueueDelayMs) {
+                maximumQueueDelayMs = queueDelayMs;
+            }
+            forticoLoggerBreadcrumb =
+                watchdog_diagnostics::LOGGER_FORMATTING;
             writeEntry(entry);
+            forticoLoggerBreadcrumb = watchdog_diagnostics::LOGGER_IDLE;
         }
         if (_watchdog != nullptr) {
             _watchdog->feed(_taskHandle);
+        }
+        const uint32_t nowMs = utils::Timer::millis();
+        if (nowMs - lastMetricsMs >= 10000U) {
+#ifdef ESP32_TARGET
+            Serial.printf("[LOGGER][METRICS] queued=%u max_delay_ms=%lu dropped=%lu\n",
+                          static_cast<unsigned int>(uxQueueMessagesWaiting(_queue)),
+                          static_cast<unsigned long>(maximumQueueDelayMs),
+                          static_cast<unsigned long>(_droppedCount));
+#endif
+            maximumQueueDelayMs = 0U;
+            lastMetricsMs = nowMs;
         }
     }
 }

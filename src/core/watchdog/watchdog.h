@@ -93,6 +93,7 @@ private:
         TaskHandle_t handle;
         char name[16];
         uint32_t lastFeedMs;
+        uint64_t lastFeedUs;
         bool used;
     };
 

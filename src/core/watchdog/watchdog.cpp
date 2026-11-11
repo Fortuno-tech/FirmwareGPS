@@ -6,10 +6,59 @@
 
 #include <cstring>
 
+#ifdef ESP32_TARGET
+#include <esp_attr.h>
+#include <esp_rom_sys.h>
+#include <esp_timer.h>
+#endif
+
+#include "core/watchdog/watchdog_diagnostics.h"
 #include "utils/timer_utils.h"
+
+extern "C" {
+volatile uint32_t forticoLoggerBreadcrumb = 0U;
+volatile uint32_t forticoConnectivityBreadcrumb = 0U;
+volatile uint32_t forticoMqttPublishBreadcrumb = 0U;
+volatile uint32_t forticoSchedulerBreadcrumb = 0U;
+}
 
 namespace fortico {
 namespace core {
+
+namespace {
+
+constexpr uint8_t MAX_ISR_TRACKED_TASKS = 12U;
+
+struct IsrTaskDiagnostic {
+	TaskHandle_t volatile handle;
+	char name[16];
+	volatile uint32_t lastFeedUs;
+};
+
+IsrTaskDiagnostic g_isrTasks[MAX_ISR_TRACKED_TASKS]{};
+
+}  // namespace
+
+#ifdef ESP32_TARGET
+extern "C" void esp_task_wdt_isr_user_handler(void)
+{
+	const uint32_t nowUs = static_cast<uint32_t>(esp_timer_get_time());
+	esp_rom_printf(DRAM_STR("[TWDT][USER] elapsed since last feed (us):\n"));
+	for (uint8_t index = 0U; index < MAX_ISR_TRACKED_TASKS; ++index) {
+		const TaskHandle_t task = g_isrTasks[index].handle;
+		if (task == nullptr) continue;
+		const uint32_t elapsedUs = nowUs - g_isrTasks[index].lastFeedUs;
+		esp_rom_printf(DRAM_STR("  %s=%u"), g_isrTasks[index].name,
+					   static_cast<unsigned int>(elapsedUs));
+	}
+	esp_rom_printf(DRAM_STR("\n[TWDT][BREADCRUMB] Logger=%u Connectivity=%u "
+							"MQTT=%u Scheduler=%u\n"),
+				   static_cast<unsigned int>(forticoLoggerBreadcrumb),
+				   static_cast<unsigned int>(forticoConnectivityBreadcrumb),
+				   static_cast<unsigned int>(forticoMqttPublishBreadcrumb),
+				   static_cast<unsigned int>(forticoSchedulerBreadcrumb));
+}
+#endif
 
 bool EspTaskWdtBackend::init(uint32_t timeoutMs)
 {
@@ -59,6 +108,7 @@ Watchdog::Watchdog()
         t.used = false;
         t.handle = nullptr;
         t.lastFeedMs = 0;
+        t.lastFeedUs = 0U;
         t.name[0] = '\0';
     }
 }
@@ -108,6 +158,22 @@ bool Watchdog::registerTask(TaskHandle_t task, const char* name) {
                  sizeof(freeSlot->name) - 1);
     freeSlot->name[sizeof(freeSlot->name) - 1] = '\0';
     freeSlot->lastFeedMs = utils::Timer::millis();
+#ifdef ESP32_TARGET
+    freeSlot->lastFeedUs = static_cast<uint64_t>(esp_timer_get_time());
+#else
+    freeSlot->lastFeedUs = utils::Timer::micros();
+#endif
+    for (uint8_t index = 0U; index < MAX_ISR_TRACKED_TASKS; ++index) {
+        if (g_isrTasks[index].handle == nullptr) {
+            std::strncpy(g_isrTasks[index].name, freeSlot->name,
+						 sizeof(g_isrTasks[index].name) - 1U);
+            g_isrTasks[index].name[sizeof(g_isrTasks[index].name) - 1U] = '\0';
+            g_isrTasks[index].lastFeedUs =
+                static_cast<uint32_t>(freeSlot->lastFeedUs);
+            g_isrTasks[index].handle = task;
+            break;
+        }
+    }
     _registeredCount++;
     return true;
 }
@@ -123,6 +189,12 @@ bool Watchdog::unregisterTask(TaskHandle_t task) {
     }
 
     _backend->removeTask(task);
+    for (uint8_t index = 0U; index < MAX_ISR_TRACKED_TASKS; ++index) {
+        if (g_isrTasks[index].handle == task) {
+            g_isrTasks[index].handle = nullptr;
+            break;
+        }
+    }
     t->used = false;
     t->handle = nullptr;
     _registeredCount--;
@@ -141,6 +213,20 @@ void Watchdog::feed(TaskHandle_t task) {
     TrackedTask* t = find(task);
     if (t != nullptr) {
         t->lastFeedMs = nowMs;
+#ifdef ESP32_TARGET
+        t->lastFeedUs = static_cast<uint64_t>(esp_timer_get_time());
+        const uint32_t lastFeedUs =
+            static_cast<uint32_t>(t->lastFeedUs);
+#else
+        t->lastFeedUs = utils::Timer::micros();
+        const uint32_t lastFeedUs = static_cast<uint32_t>(t->lastFeedUs);
+#endif
+        for (uint8_t index = 0U; index < MAX_ISR_TRACKED_TASKS; ++index) {
+            if (g_isrTasks[index].handle == task) {
+                g_isrTasks[index].lastFeedUs = lastFeedUs;
+                break;
+            }
+        }
     }
 
     // Réinitialisation matérielle réelle — DOIT être appelée depuis la

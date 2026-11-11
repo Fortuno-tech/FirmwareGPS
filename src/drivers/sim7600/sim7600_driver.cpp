@@ -32,6 +32,28 @@ enum IncomingParserState : uint8_t {
 	RX_IDLE, RX_TOPIC_BODY, RX_PAYLOAD_BODY, RX_WAIT_END
 };
 
+#ifdef ESP32_TARGET
+class SlowAtCommandLog {
+public:
+	explicit SlowAtCommandLog(const char* command)
+		: _command(command), _startedAtMs(utils::Timer::millis()) {}
+
+	~SlowAtCommandLog()
+	{
+		const uint32_t elapsedMs = utils::Timer::millis() - _startedAtMs;
+		if (elapsedMs <= 1000U || _command == nullptr) return;
+		const std::size_t commandNameLength = std::strcspn(_command, "=\r\n");
+		Serial.printf("[SIM7600][SLOW_AT] elapsed_ms=%lu command=%.*s\n",
+					  static_cast<unsigned long>(elapsedMs),
+					  static_cast<int>(commandNameLength), _command);
+	}
+
+private:
+	const char* _command;
+	uint32_t _startedAtMs;
+};
+#endif
+
 bool registrationStatusIsRegistered(const char* response)
 {
 	const char* status = response == nullptr
@@ -212,6 +234,9 @@ bool Sim7600Driver::sendCommandUntil(const char* command,
 		return false;
 	}
 
+#ifdef ESP32_TARGET
+	SlowAtCommandLog slowCommandLog(command);
+#endif
 	drainInput();
 	response[0] = '\0';
 	const std::size_t commandLength = std::strlen(command);
@@ -371,6 +396,14 @@ bool Sim7600Driver::takeMqttConnectionLost()
 {
 	const bool lost = _incomingConnectionLost;
 	_incomingConnectionLost = false;
+#ifdef ESP32_TARGET
+	if (lost) {
+		Serial.printf("[SIM7600][URC] MQTT connection lost raw='%s'\n",
+					  _incomingConnectionLostLine[0] != '\0'
+						  ? _incomingConnectionLostLine : "<empty>");
+	}
+#endif
+	if (lost) _incomingConnectionLostLine[0] = '\0';
 	return lost;
 }
 
@@ -449,6 +482,10 @@ void Sim7600Driver::consumeIncomingByte(uint8_t byte)
 			_incomingMessageReady = true;
 		} else if (std::strstr(_incomingLine, "+CMQTTCONNLOST:") != nullptr ||
 			std::strstr(_incomingLine, "+CMQTTNONET") != nullptr) {
+			std::strncpy(_incomingConnectionLostLine, _incomingLine,
+						 sizeof(_incomingConnectionLostLine) - 1U);
+			_incomingConnectionLostLine[
+				sizeof(_incomingConnectionLostLine) - 1U] = '\0';
 			resetIncomingParser();
 			_incomingConnectionLost = true;
 		}

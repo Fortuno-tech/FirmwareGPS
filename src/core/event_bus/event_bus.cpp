@@ -4,6 +4,7 @@
  */
 #include "core/event_bus/event_bus.h"
 
+#include "core/diagnostics/task_runtime_diagnostics.h"
 #include "core/watchdog/watchdog.h"
 
 namespace fortico {
@@ -81,6 +82,8 @@ bool EventBus::start() {
         _taskHandle = nullptr;
         return false;
     }
+    reportTaskRuntimeConfiguration("EventBusTask", tasks::CORE_APP_CRITICAL,
+                                   tasks::EVENT_BUS_TASK_PRIORITY, _taskHandle);
     return true;
 }
 

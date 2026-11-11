@@ -120,6 +120,7 @@ private:
 	std::size_t _incomingLineLength;
 	bool _incomingMessageReady;
 	bool _incomingConnectionLost;
+	char _incomingConnectionLostLine[96]{};
 	Sim7600IdleCallback _idleCallback;
 #ifdef ESP32_TARGET
 	SemaphoreHandle_t _transactionMutex;

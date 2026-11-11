@@ -1,5 +1,7 @@
 #include "core/scheduler/scheduler.h"
 
+#include "core/diagnostics/task_runtime_diagnostics.h"
+#include "core/watchdog/watchdog_diagnostics.h"
 #include "config/task_config.h"
 
 namespace fortico {
@@ -30,6 +32,8 @@ bool Scheduler::start()
 		tasks::SCHEDULER_TASK_STACK_WORDS, this,
 		tasks::SYSTEM_CONTROLLER_TASK_PRIORITY, &_task,
 		tasks::CORE_APP_CRITICAL) != pdTRUE) return false;
+	reportTaskRuntimeConfiguration("SchedulerTask", tasks::CORE_APP_CRITICAL,
+								   tasks::SCHEDULER_TASK_PRIORITY, _task);
 	if (_watchdog != nullptr &&
 		!_watchdog->registerTask(_task, "SchedulerTask")) {
 		vTaskDelete(_task);
@@ -79,7 +83,10 @@ void Scheduler::run()
 			if (!entry.used) continue;
 			if (now - entry.lastTick >= pdMS_TO_TICKS(entry.periodMs)) {
 				entry.lastTick = now;
+				forticoSchedulerBreadcrumb =
+					watchdog_diagnostics::SCHEDULER_CALLBACK;
 				entry.callback(entry.context);
+				forticoSchedulerBreadcrumb = watchdog_diagnostics::SCHEDULER_IDLE;
 			}
 			const TickType_t elapsed = now - entry.lastTick;
 			const TickType_t period = pdMS_TO_TICKS(entry.periodMs);

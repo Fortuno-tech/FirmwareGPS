@@ -7,6 +7,8 @@
 #include "config/task_config.h"
 #include "app/connectivity_task/network_wait_policy.hpp"
 #include "services/security/provisioning_service.h"
+#include "core/diagnostics/task_runtime_diagnostics.h"
+#include "core/watchdog/watchdog_diagnostics.h"
 #include "utils/timer_utils.h"
 
 namespace fortico {
@@ -64,6 +66,9 @@ bool ConnectivityTask::start(bool enableNetwork)
 		_taskHandle = nullptr;
 		return false;
 	}
+	core::reportTaskRuntimeConfiguration("ConnectivityTask", tasks::CORE_NETWORK,
+										tasks::NETWORK_SERVICE_TASK_PRIORITY,
+										_taskHandle);
 	if (_watchdog != nullptr &&
 		!_watchdog->registerTask(_taskHandle, "ConnectivityTask")) {
 		vTaskDelete(_taskHandle);
@@ -252,6 +257,8 @@ void ConnectivityTask::run()
 			gpsAttempted = false;
 			modemAttempted = true;
 			lastModemAttemptMs = nowMs;
+			forticoConnectivityBreadcrumb =
+				core::watchdog_diagnostics::CONNECTIVITY_MODEM_START;
 			bool modemStarted = _sim7600Service.start();
 			if (!modemStarted &&
 				_sim7600PowerDriver.isHealthy() &&
@@ -264,6 +271,8 @@ void ConnectivityTask::run()
 							 "initialisation modem echouee; nouvelle tentative en arriere-plan");
 			} else if (_networkEnabled.load(std::memory_order_acquire)) {
 				services::Sim7600Diagnostics diagnostics{};
+				forticoConnectivityBreadcrumb =
+					core::watchdog_diagnostics::CONNECTIVITY_DIAGNOSTICS;
 				const bool complete = _sim7600Service.runDiagnostics(diagnostics);
 				diagnosticsAttempted = true;
 				_logger.info(logging::TAG_SIM7600,
@@ -297,6 +306,8 @@ void ConnectivityTask::run()
 			}
 			if (!diagnosticsAttempted) {
 				services::Sim7600Diagnostics diagnostics{};
+				forticoConnectivityBreadcrumb =
+					core::watchdog_diagnostics::CONNECTIVITY_DIAGNOSTICS;
 				const bool complete = _sim7600Service.runDiagnostics(diagnostics);
 				diagnosticsAttempted = true;
 				_logger.info(logging::TAG_SIM7600,
@@ -319,6 +330,8 @@ void ConnectivityTask::run()
 					hardware::GNSS_POLL_INTERVAL_MS)) {
 				gpsAttempted = true;
 				lastGpsAttemptMs = nowMs;
+				forticoConnectivityBreadcrumb =
+					core::watchdog_diagnostics::CONNECTIVITY_GNSS;
 				gpsStarted = _gpsService.start();
 				if (!gpsStarted) {
 					_logger.warn(logging::TAG_GPS,
@@ -346,6 +359,8 @@ void ConnectivityTask::run()
 				 nowMs - lastNetworkAttemptMs >= networkRetryIntervalMs)) {
 				networkAttempted = true;
 				lastNetworkAttemptMs = nowMs;
+				forticoConnectivityBreadcrumb =
+					core::watchdog_diagnostics::CONNECTIVITY_NETWORK;
 				dataConnected = attemptNetworkConnection();
 			}
 
@@ -356,6 +371,8 @@ void ConnectivityTask::run()
 					 nowMs - lastMqttAttemptMs >= retryIntervalMs)) {
 					mqttAttempted = true;
 					lastMqttAttemptMs = nowMs;
+					forticoConnectivityBreadcrumb =
+						core::watchdog_diagnostics::CONNECTIVITY_MQTT;
 					const bool connected = attemptMqttConnection();
 					publishStatus(true, connected);
 				} else if (_mqttClient.connected()) {
@@ -369,12 +386,18 @@ void ConnectivityTask::run()
 						hardware::NETWORK_TIME_SYNC_INTERVAL_MS) {
 					timeSyncAttempted = true;
 					lastTimeSyncMs = nowMs;
+					forticoConnectivityBreadcrumb =
+						core::watchdog_diagnostics::CONNECTIVITY_RTC_SYNC;
 					synchronizeRtc();
 				}
 			} else {
 				publishStatus(false, false);
 			}
-			if (gpsStarted) _gpsService.update();
+			if (gpsStarted) {
+				forticoConnectivityBreadcrumb =
+					core::watchdog_diagnostics::CONNECTIVITY_GNSS;
+				_gpsService.update();
+			}
 		} else {
 			publishStatus(false, false);
 		}

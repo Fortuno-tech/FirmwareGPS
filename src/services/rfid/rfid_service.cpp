@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "core/diagnostics/task_runtime_diagnostics.h"
 #include "config/hardware_config.h"
 #include "config/logging_config.h"
 #include "config/task_config.h"
@@ -74,6 +75,9 @@ bool RfidService::start()
         _driver.stop();
         return false;
     }
+    core::reportTaskRuntimeConfiguration("RfidServiceTask",
+                                         tasks::CORE_APP_CRITICAL,
+                                         tasks::RFID_TASK_PRIORITY, _taskHandle);
 
     _running = true;
     clearUid();

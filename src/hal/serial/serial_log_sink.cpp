@@ -4,13 +4,19 @@
 #include <Arduino.h>
 #endif
 
+#include "core/watchdog/watchdog_diagnostics.h"
+
 namespace fortico {
 namespace hal {
 
 void SerialLogSink::write(const char* line)
 {
 #ifdef ESP32_TARGET
-    if (line != nullptr) Serial.println(line);
+    if (line != nullptr) {
+        forticoLoggerBreadcrumb =
+            core::watchdog_diagnostics::LOGGER_SERIAL_WRITE;
+        Serial.println(line);
+    }
 #else
     (void)line;
 #endif
