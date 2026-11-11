@@ -170,9 +170,11 @@ void Logger::taskEntry(void* param) {
 void Logger::run() {
     uint32_t lastMetricsMs = utils::Timer::millis();
     uint32_t maximumQueueDelayMs = 0U;
+    uint8_t processedSinceYield = 0U;
     for (;;) {
         LogEntry entry{};
         if (xQueueReceive(_queue, &entry, pdMS_TO_TICKS(100U)) == pdTRUE) {
+            ++processedSinceYield;
             const uint32_t queueDelayMs =
                 utils::Timer::millis() - entry.timestampMs;
             if (queueDelayMs > maximumQueueDelayMs) {
@@ -182,9 +184,15 @@ void Logger::run() {
                 watchdog_diagnostics::LOGGER_FORMATTING;
             writeEntry(entry);
             forticoLoggerBreadcrumb = watchdog_diagnostics::LOGGER_IDLE;
+        } else {
+            processedSinceYield = 0U;
         }
         if (_watchdog != nullptr) {
             _watchdog->feed(_taskHandle);
+        }
+        if (processedSinceYield >= 8U) {
+            processedSinceYield = 0U;
+            vTaskDelay(1U);
         }
         const uint32_t nowMs = utils::Timer::millis();
         if (nowMs - lastMetricsMs >= 10000U) {
