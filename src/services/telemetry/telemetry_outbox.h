@@ -58,6 +58,8 @@ public:
         (void)bytes;
         return false;
     }
+    virtual void resetTimingMetrics() {}
+    virtual void logTimingMetrics() const {}
 };
 
 class TelemetryOutbox {

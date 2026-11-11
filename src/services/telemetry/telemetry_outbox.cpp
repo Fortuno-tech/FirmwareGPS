@@ -9,6 +9,7 @@
 
 #ifdef ESP32_TARGET
 #include <Arduino.h>
+#include <esp_timer.h>
 #endif
 
 namespace fortico {
@@ -107,6 +108,15 @@ uint32_t crc32(const uint8_t* data, size_t length, uint32_t crc = 0xFFFFFFFFU)
 uint32_t finishCrc(uint32_t crc)
 {
     return crc ^ 0xFFFFFFFFU;
+}
+
+uint64_t monotonicMicroseconds()
+{
+#ifdef ESP32_TARGET
+    return static_cast<uint64_t>(esp_timer_get_time());
+#else
+    return 0U;
+#endif
 }
 
 bool validMetadata(const std::vector<uint8_t>& contents, uint64_t& highWater)
@@ -491,74 +501,135 @@ bool TelemetryOutbox::makeRoom(size_t requiredBytes)
 OutboxResult TelemetryOutbox::enqueue(const char* topic, const uint8_t* payload,
                                       size_t length, uint64_t& sequence)
 {
-    if (!_ready) {
-        return OutboxResult::IO_ERROR;
-    }
-    if (topic == nullptr || topic[0] == '\0' || payload == nullptr) {
-        return OutboxResult::INVALID_ARGUMENT;
-    }
-    const size_t topicLength = std::strlen(topic);
-    if (topicLength > MAX_TOPIC_LENGTH ||
-        length > std::numeric_limits<uint32_t>::max()) {
-        return OutboxResult::INVALID_ARGUMENT;
-    }
-    if (_highWater == std::numeric_limits<uint64_t>::max()) {
-        return OutboxResult::SEQUENCE_EXHAUSTED;
-    }
-    const size_t recordSize = RECORD_HEADER_SIZE + topicLength + length;
-    if (!makeRoom(std::max(recordSize, METADATA_SIZE))) {
-        return OutboxResult::IO_ERROR;
-    }
+    uint64_t makeRoomUs = 0U;
+    uint64_t metadataUs = 0U;
+    uint64_t encodeUs = 0U;
+    uint64_t recordWriteUs = 0U;
+    uint64_t recordVerifyUs = 0U;
+    uint64_t recordRenameUs = 0U;
+    _storage.resetTimingMetrics();
+    const uint64_t totalStartUs = monotonicMicroseconds();
 
-    const uint64_t nextSequence = _highWater + 1U;
-    if (!persistMetadata(nextSequence, _activeMetadataSlot)) {
-        return OutboxResult::IO_ERROR;
-    }
-
-    const std::string temporaryPath = recordPath(nextSequence, "tmp");
-    const std::string finalPath = recordPath(nextSequence, "msg");
-    std::vector<uint8_t> record(RECORD_HEADER_SIZE + topicLength + length, 0U);
-    write32(record.data(), RECORD_MAGIC);
-    write16(record.data() + 4U, RECORD_VERSION);
-    write16(record.data() + 6U, static_cast<uint16_t>(RECORD_HEADER_SIZE));
-    write64(record.data() + 8U, nextSequence);
-    write16(record.data() + 16U, static_cast<uint16_t>(topicLength));
-    write16(record.data() + 18U, 0U);
-    write32(record.data() + 20U, static_cast<uint32_t>(length));
-    std::memcpy(record.data() + RECORD_HEADER_SIZE, topic, topicLength);
-    std::memcpy(record.data() + RECORD_HEADER_SIZE + topicLength,
-                payload, length);
-    uint32_t checksum = crc32(record.data(), 24U);
-    checksum = crc32(record.data() + RECORD_HEADER_SIZE, topicLength, checksum);
-    checksum = finishCrc(crc32(record.data() + RECORD_HEADER_SIZE + topicLength,
-                               length, checksum));
-    write32(record.data() + 24U, checksum);
-
-    if (!_storage.writeFile(temporaryPath.c_str(), record.data(),
-                            record.size())) {
-        if (_storage.exists(temporaryPath.c_str())) {
-            _storage.removeFile(temporaryPath.c_str());
+    const OutboxResult result = [&]() -> OutboxResult {
+        if (!_ready) {
+            return OutboxResult::IO_ERROR;
         }
-        return OutboxResult::IO_ERROR;
-    }
-
-    OutboxMessage verification;
-    if (!readRecord(temporaryPath, verification) ||
-        verification.sequence != nextSequence ||
-        verification.topic != topic ||
-        verification.payload.size() != length) {
-        if (_storage.exists(temporaryPath.c_str())) {
-            _storage.removeFile(temporaryPath.c_str());
+        if (topic == nullptr || topic[0] == '\0' || payload == nullptr) {
+            return OutboxResult::INVALID_ARGUMENT;
         }
-        return OutboxResult::IO_ERROR;
-    }
-    if (!_storage.renameFile(temporaryPath.c_str(), finalPath.c_str())) {
-        return OutboxResult::IO_ERROR;
-    }
+        const size_t topicLength = std::strlen(topic);
+        if (topicLength > MAX_TOPIC_LENGTH ||
+            length > std::numeric_limits<uint32_t>::max()) {
+            return OutboxResult::INVALID_ARGUMENT;
+        }
+        if (_highWater == std::numeric_limits<uint64_t>::max()) {
+            return OutboxResult::SEQUENCE_EXHAUSTED;
+        }
+        const size_t recordSize = RECORD_HEADER_SIZE + topicLength + length;
 
-    _recordSequences.push_back(nextSequence);
-    sequence = nextSequence;
-    return OutboxResult::OK;
+        uint64_t phaseStartUs = monotonicMicroseconds();
+        const bool roomAvailable =
+            makeRoom(std::max(recordSize, METADATA_SIZE));
+        makeRoomUs = monotonicMicroseconds() - phaseStartUs;
+        if (!roomAvailable) {
+            return OutboxResult::IO_ERROR;
+        }
+
+        const uint64_t nextSequence = _highWater + 1U;
+        phaseStartUs = monotonicMicroseconds();
+        const bool metadataPersisted =
+            persistMetadata(nextSequence, _activeMetadataSlot);
+        metadataUs = monotonicMicroseconds() - phaseStartUs;
+        if (!metadataPersisted) {
+            return OutboxResult::IO_ERROR;
+        }
+
+        const std::string temporaryPath = recordPath(nextSequence, "tmp");
+        const std::string finalPath = recordPath(nextSequence, "msg");
+        phaseStartUs = monotonicMicroseconds();
+        std::vector<uint8_t> record(
+            RECORD_HEADER_SIZE + topicLength + length, 0U);
+        write32(record.data(), RECORD_MAGIC);
+        write16(record.data() + 4U, RECORD_VERSION);
+        write16(record.data() + 6U, static_cast<uint16_t>(RECORD_HEADER_SIZE));
+        write64(record.data() + 8U, nextSequence);
+        write16(record.data() + 16U, static_cast<uint16_t>(topicLength));
+        write16(record.data() + 18U, 0U);
+        write32(record.data() + 20U, static_cast<uint32_t>(length));
+        std::memcpy(record.data() + RECORD_HEADER_SIZE, topic, topicLength);
+        std::memcpy(record.data() + RECORD_HEADER_SIZE + topicLength,
+                    payload, length);
+        uint32_t checksum = crc32(record.data(), 24U);
+        checksum = crc32(record.data() + RECORD_HEADER_SIZE, topicLength,
+                         checksum);
+        checksum = finishCrc(crc32(
+            record.data() + RECORD_HEADER_SIZE + topicLength, length, checksum));
+        write32(record.data() + 24U, checksum);
+        encodeUs = monotonicMicroseconds() - phaseStartUs;
+
+        phaseStartUs = monotonicMicroseconds();
+        const bool recordWritten = _storage.writeFile(
+            temporaryPath.c_str(), record.data(), record.size());
+        recordWriteUs = monotonicMicroseconds() - phaseStartUs;
+        if (!recordWritten) {
+            if (_storage.exists(temporaryPath.c_str())) {
+                _storage.removeFile(temporaryPath.c_str());
+            }
+            return OutboxResult::IO_ERROR;
+        }
+
+        phaseStartUs = monotonicMicroseconds();
+        OutboxMessage verification;
+        const bool recordVerified =
+            readRecord(temporaryPath, verification) &&
+            verification.sequence == nextSequence &&
+            verification.topic == topic &&
+            verification.payload.size() == length;
+        recordVerifyUs = monotonicMicroseconds() - phaseStartUs;
+        if (!recordVerified) {
+            if (_storage.exists(temporaryPath.c_str())) {
+                _storage.removeFile(temporaryPath.c_str());
+            }
+            return OutboxResult::IO_ERROR;
+        }
+
+        phaseStartUs = monotonicMicroseconds();
+        const bool recordRenamed =
+            _storage.renameFile(temporaryPath.c_str(), finalPath.c_str());
+        recordRenameUs = monotonicMicroseconds() - phaseStartUs;
+        if (!recordRenamed) {
+            return OutboxResult::IO_ERROR;
+        }
+
+        _recordSequences.push_back(nextSequence);
+        sequence = nextSequence;
+        return OutboxResult::OK;
+    }();
+
+    const uint64_t totalUs = monotonicMicroseconds() - totalStartUs;
+#ifdef ESP32_TARGET
+    if (totalUs > 300000U) {
+        Serial.printf("[OUTBOX][SLOW_ENQUEUE] total_us=%llu room_us=%llu metadata_us=%llu encode_us=%llu record_write_us=%llu record_verify_us=%llu record_rename_us=%llu result=%u\n",
+                      static_cast<unsigned long long>(totalUs),
+                      static_cast<unsigned long long>(makeRoomUs),
+                      static_cast<unsigned long long>(metadataUs),
+                      static_cast<unsigned long long>(encodeUs),
+                      static_cast<unsigned long long>(recordWriteUs),
+                      static_cast<unsigned long long>(recordVerifyUs),
+                      static_cast<unsigned long long>(recordRenameUs),
+                      static_cast<unsigned int>(result));
+        _storage.logTimingMetrics();
+    }
+#else
+    (void)totalUs;
+    (void)makeRoomUs;
+    (void)metadataUs;
+    (void)encodeUs;
+    (void)recordWriteUs;
+    (void)recordVerifyUs;
+    (void)recordRenameUs;
+#endif
+    return result;
 }
 
 OutboxResult TelemetryOutbox::peek(OutboxMessage& message)
