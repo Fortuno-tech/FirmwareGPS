@@ -204,16 +204,9 @@ bool SdOutboxStorage::writeFile(const char* path, const uint8_t* contents,
     if (!lock.locked()) {
         return false;
     }
+    // FILE_WRITE is "w" in Arduino FS and truncates an existing file.
+    // Avoid a redundant exists/remove pair before opening temporary files.
     int64_t startUs = esp_timer_get_time();
-    const bool exists = _filesystem.exists(path);
-    _timingMetrics.pathCheckUs += elapsedUs(startUs);
-    if (exists) {
-        startUs = esp_timer_get_time();
-        const bool removed = _filesystem.remove(path);
-        _timingMetrics.removeUs += elapsedUs(startUs);
-        if (!removed) return false;
-    }
-    startUs = esp_timer_get_time();
     File file = _filesystem.open(path, FILE_WRITE);
     _timingMetrics.openUs += elapsedUs(startUs);
     if (!file) {

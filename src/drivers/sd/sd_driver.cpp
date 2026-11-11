@@ -105,7 +105,9 @@ constants::ErrorCode SdDriver::poll()
     }
 
 #ifdef ESP32_TARGET
-    hal::SdFilesystemLock lock;
+    // This poll is scheduled every 100 ms; skip one health check rather than
+    // blocking the SchedulerTask behind a long-running filesystem operation.
+    hal::SdFilesystemLock lock(hardware::SD_HEALTH_POLL_MUTEX_TIMEOUT_MS);
     if (!lock.locked()) {
         return constants::ErrorCode::SD_NOT_MOUNTED;
     }
