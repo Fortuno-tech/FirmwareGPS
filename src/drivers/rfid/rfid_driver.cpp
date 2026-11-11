@@ -213,20 +213,21 @@ bool RfidDriver::waitPn532Ready(uint32_t timeoutMs)
 bool RfidDriver::readPn532Ready(bool& ready)
 {
     ready = false;
-    uint32_t acquiredAtUs = 0U;
-    uint32_t waitUs = 0U;
-    if (!lockI2c("ready-poll", acquiredAtUs, waitUs)) return false;
-
-    TwoWire& wire = _i2cHal.native();
-    wire.setTimeOut(PN532_READY_POLL_TIMEOUT_MS);
-    const size_t received = wire.requestFrom(
-        static_cast<int>(RFID_PN532_I2C_ADDRESS), 1);
-    const bool transactionSucceeded = received == 1U &&
-        wire.available() > 0;
+    uint8_t status = 0U;
+    const uint32_t startUs = micros();
+    const bool transactionSucceeded = _i2cHal.readBounded(
+        RFID_PN532_I2C_ADDRESS, &status, sizeof(status),
+        PN532_READY_POLL_TIMEOUT_MS);
+    const uint32_t durationUs = micros() - startUs;
     if (transactionSucceeded) {
-        ready = static_cast<uint8_t>(wire.read()) == kPn532Ready;
+        ready = status == kPn532Ready;
     }
-    unlockI2c("ready-poll", acquiredAtUs, waitUs);
+    if (durationUs >= PN532_SLOW_I2C_ACCESS_US) {
+        _logger.warn(logging::TAG_RFID,
+                     "I2C lent (ready-poll): duree=%lu us resultat=%s",
+                     static_cast<unsigned long>(durationUs),
+                     transactionSucceeded ? "succes" : "echec");
+    }
     return transactionSucceeded;
 }
 

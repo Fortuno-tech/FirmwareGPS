@@ -18,6 +18,8 @@ public:
     bool init(int sdaPin, int sclPin, uint32_t speedHz);
     bool write(uint8_t address, const uint8_t* buffer, size_t length, uint32_t timeoutMs);
     bool read(uint8_t address, uint8_t* buffer, size_t length, uint32_t timeoutMs);
+    bool readBounded(uint8_t address, uint8_t* buffer, size_t length,
+                     uint32_t timeoutMs);
     bool writeRead(uint8_t address, const uint8_t* writeBuffer, size_t writeLength,
                    uint8_t* readBuffer, size_t readLength, uint32_t timeoutMs);
     bool scan(uint8_t* foundAddresses, size_t maxAddresses, size_t* foundCount);

@@ -6,6 +6,7 @@
 #ifdef ESP32_TARGET
 #include <Arduino.h>
 #include <Wire.h>
+#include <driver/i2c.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #endif
@@ -201,6 +202,34 @@ bool I2cHal::read(uint8_t address, uint8_t* buffer, size_t length, uint32_t time
     }
     unlock();
     return true;
+#else
+    (void)address;
+    (void)buffer;
+    (void)length;
+    (void)timeoutMs;
+    return false;
+#endif
+}
+
+bool I2cHal::readBounded(
+    uint8_t address, uint8_t* buffer, size_t length, uint32_t timeoutMs) {
+#ifdef ESP32_TARGET
+    if (wire_ == nullptr || buffer == nullptr || length == 0U ||
+        timeoutMs == 0U) {
+        return false;
+    }
+    if (!lock(timeoutMs)) {
+        return false;
+    }
+
+    TickType_t timeoutTicks = pdMS_TO_TICKS(timeoutMs);
+    if (timeoutTicks == 0U) {
+        timeoutTicks = 1U;
+    }
+    const esp_err_t result = i2c_master_read_from_device(
+        I2C_NUM_0, address, buffer, length, timeoutTicks);
+    unlock();
+    return result == ESP_OK;
 #else
     (void)address;
     (void)buffer;
