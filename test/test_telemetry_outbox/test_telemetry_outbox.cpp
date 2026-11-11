@@ -63,6 +63,7 @@ public:
     bool readFile(const char* path,
                   std::vector<uint8_t>& contents) override
     {
+        ++readFileCallCount;
         const auto file = files.find(path);
         if (file == files.end()) {
             return false;
@@ -74,6 +75,10 @@ public:
     bool writeFile(const char* path, const uint8_t* contents,
                    size_t length) override
     {
+        ++writeFileCallCount;
+        if (std::string(path).find("/sequence_") != std::string::npos) {
+            ++metadataWriteCallCount;
+        }
         files.erase(path);
         if (failNextWrite) {
             failNextWrite = false;
@@ -134,6 +139,9 @@ public:
     bool failCreateDirectory = false;
     size_t renameFileCallCount = 0U;
     size_t listFilesCallCount = 0U;
+    size_t readFileCallCount = 0U;
+    size_t writeFileCallCount = 0U;
+    size_t metadataWriteCallCount = 0U;
     mutable size_t availableBytesCallCount = 0U;
 };
 
@@ -253,7 +261,32 @@ void testFifoReplayAcknowledgesOnlyAfterPublish()
     uint64_t thirdSequence = 0U;
     assert(restarted.enqueue("fleet/unit/telemetry", first, sizeof(first),
                              thirdSequence) == OutboxResult::OK);
-    assert(thirdSequence == 3U);
+    assert(thirdSequence == 65U);
+}
+
+void testSequenceMetadataIsReservedInBlocksAndSurvivesRestart()
+{
+    MemoryStorage storage;
+    TelemetryOutbox outbox(storage, "/outbox");
+    assert(outbox.begin() == OutboxResult::OK);
+    assert(storage.metadataWriteCallCount == 1U);
+
+    const uint8_t payload[] = {'b'};
+    uint64_t sequence = 0U;
+    for (uint64_t expected = 1U; expected <= 64U; ++expected) {
+        assert(outbox.enqueue("fleet/unit/telemetry", payload,
+                              sizeof(payload), sequence) == OutboxResult::OK);
+        assert(sequence == expected);
+    }
+    assert(storage.metadataWriteCallCount == 2U);
+
+    TelemetryOutbox restarted(storage, "/outbox");
+    assert(restarted.begin() == OutboxResult::OK);
+    assert(storage.metadataWriteCallCount == 2U);
+    assert(restarted.enqueue("fleet/unit/telemetry", payload,
+                             sizeof(payload), sequence) == OutboxResult::OK);
+    assert(sequence == 65U);
+    assert(storage.metadataWriteCallCount == 3U);
 }
 
 void testReplayUsesRecoveredSequenceIndexWithoutRescanningDirectory()
@@ -312,7 +345,7 @@ void testCorruptMetadataSlotRecoversFromOtherSlotAndRecords()
     uint64_t third = 0U;
     assert(restarted.enqueue("fleet/unit/alarm", payload, sizeof(payload),
                              third) == OutboxResult::OK);
-    assert(third == 3U);
+    assert(third == 65U);
 }
 
 void testMetadataUpdateKeepsPriorSlotValidWhenAlternateWriteFails()
@@ -329,11 +362,18 @@ void testMetadataUpdateKeepsPriorSlotValidWhenAlternateWriteFails()
     assert(first == 1U);
     assert(storage.renameFileCallCount == 1U);
 
+    uint64_t sequence = 0U;
+    for (uint64_t expected = 2U; expected <= 64U; ++expected) {
+        assert(outbox.enqueue("fleet/unit/gps", payload, sizeof(payload),
+                              sequence) == OutboxResult::OK);
+        assert(sequence == expected);
+    }
+
     storage.failNextWrite = true;
     uint64_t failedSequence = 0U;
-    assert(outbox.enqueue("fleet/unit/gps", payload, sizeof(payload),
+    assert(outbox.enqueue("fleet/unit/alarm", payload, sizeof(payload),
                           failedSequence) == OutboxResult::IO_ERROR);
-    assert(storage.renameFileCallCount == 1U);
+    assert(storage.renameFileCallCount == 64U);
 
     TelemetryOutbox restarted(storage, "/outbox");
     assert(restarted.begin() == OutboxResult::OK);
@@ -344,7 +384,7 @@ void testMetadataUpdateKeepsPriorSlotValidWhenAlternateWriteFails()
     uint64_t nextSequence = 0U;
     assert(restarted.enqueue("fleet/unit/alarm", payload, sizeof(payload),
                              nextSequence) == OutboxResult::OK);
-    assert(nextSequence == 2U);
+    assert(nextSequence == 65U);
 }
 
 void testCorruptMetadataSlotsRecoverSequenceFromRetainedRecords()
@@ -576,7 +616,7 @@ void testInterruptedTemporaryRecordIsDiscardedWithoutSequenceReuse()
     assert(restarted.enqueue("fleet/unit/telemetry", payload, sizeof(payload),
                              laterSequence) ==
            OutboxResult::OK);
-    assert(laterSequence == 3U);
+    assert(laterSequence == 65U);
 
     OutboxMessage pending;
     assert(restarted.peek(pending) == OutboxResult::OK);
@@ -656,6 +696,7 @@ int main()
     RUN_TEST(testMetadataUpdateKeepsPriorSlotValidWhenAlternateWriteFails);
     RUN_TEST(testCorruptMetadataSlotsRecoverSequenceFromRetainedRecords);
     RUN_TEST(testFifoReplayAcknowledgesOnlyAfterPublish);
+    RUN_TEST(testSequenceMetadataIsReservedInBlocksAndSurvivesRestart);
     RUN_TEST(testReplayUsesRecoveredSequenceIndexWithoutRescanningDirectory);
     RUN_TEST(testReconnectReplaysBacklogInSequenceOrder);
     RUN_TEST(testRestartPromotesCompletedInterruptedRecordWrite);

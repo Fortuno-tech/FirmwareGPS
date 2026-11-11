@@ -10,8 +10,11 @@ corrompu bloque la lecture FIFO et reste sur la carte pour diagnostic, au lieu
 d'être ignoré ou supprimé.
 
 Deux métadonnées alternées avec CRC conservent le numéro réservé le plus élevé.
-La réservation précède l'écriture du message : un arrêt pendant l'écriture peut
-donc créer un trou de séquence, mais ne réutilise pas un numéro déjà attribué.
+La réservation précède l'écriture des messages et couvre un bloc de 64 numéros;
+elle n'est donc écrite qu'au début de chaque bloc. Après redémarrage, les numéros
+restants du bloc interrompu sont sautés. Un arrêt pendant l'écriture peut ainsi
+créer un trou de séquence, mais ne réutilise pas un numéro déjà attribué. Les
+numéros restent strictement croissants, sans garantie de continuité.
 La publication rejoue le plus ancien message et ne l'efface qu'après confirmation
 de succès par le callback. Un échec de publication ou d'effacement peut entraîner
 un doublon (sémantique au-moins-une-fois), jamais un ACK local prématuré.

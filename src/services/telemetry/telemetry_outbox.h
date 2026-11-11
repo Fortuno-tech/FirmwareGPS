@@ -106,6 +106,7 @@ private:
     OutboxStorage::CooperativeCallback _cooperativeCallback;
     void* _cooperativeContext;
     uint64_t _highWater = 0U;
+    uint64_t _reservedHighWater = 0U;
     int _activeMetadataSlot = -1;
     OutboxFullPolicy _fullPolicy;
     std::deque<uint64_t> _recordSequences;

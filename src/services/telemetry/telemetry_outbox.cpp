@@ -24,6 +24,7 @@ constexpr uint16_t METADATA_VERSION = 1U;
 constexpr size_t LEGACY_RECORD_HEADER_SIZE = 24U;
 constexpr size_t RECORD_HEADER_SIZE = 28U;
 constexpr size_t METADATA_SIZE = 20U;
+constexpr uint64_t SEQUENCE_RESERVATION_SIZE = 64U;
 constexpr size_t MAX_TOPIC_LENGTH = 95U;
 constexpr char LEGACY_TOPIC[] = "";
 
@@ -298,7 +299,7 @@ bool TelemetryOutbox::persistMetadata(uint64_t highWater, int activeSlot)
         return false;
     }
     _activeMetadataSlot = nextSlot;
-    _highWater = highWater;
+    _reservedHighWater = highWater;
     return true;
 }
 
@@ -419,6 +420,10 @@ bool TelemetryOutbox::recoverFiles(
 OutboxResult TelemetryOutbox::begin()
 {
     _ready = false;
+    _highWater = 0U;
+    _reservedHighWater = 0U;
+    _activeMetadataSlot = -1;
+    _recordSequences.clear();
     if (_directory.empty() || !_storage.createDirectory(_directory.c_str())) {
         logStorageFailure("directory creation failed", _directory.c_str());
         return OutboxResult::IO_ERROR;
@@ -446,6 +451,7 @@ OutboxResult TelemetryOutbox::begin()
                               _directory.c_str());
             return OutboxResult::IO_ERROR;
         }
+        _highWater = highestFileSequence;
         _recordSequences = std::move(recordSequences);
         _ready = true;
         return metadataResult == MetadataLoadResult::CORRUPT
@@ -454,11 +460,14 @@ OutboxResult TelemetryOutbox::begin()
     } else {
         _highWater = storedHighWater;
         _activeMetadataSlot = activeSlot;
-        if (highestFileSequence > _highWater &&
-            !persistMetadata(highestFileSequence, _activeMetadataSlot)) {
-            logStorageFailure("metadata high-water update failed",
-                              _directory.c_str());
-            return OutboxResult::IO_ERROR;
+        _reservedHighWater = storedHighWater;
+        if (highestFileSequence > _reservedHighWater) {
+            if (!persistMetadata(highestFileSequence, _activeMetadataSlot)) {
+                logStorageFailure("metadata high-water update failed",
+                                  _directory.c_str());
+                return OutboxResult::IO_ERROR;
+            }
+            _highWater = highestFileSequence;
         }
     }
     _recordSequences = std::move(recordSequences);
@@ -527,13 +536,20 @@ OutboxResult TelemetryOutbox::enqueue(const char* topic, const uint8_t* payload,
         }
 
         const uint64_t nextSequence = _highWater + 1U;
-        phaseStartUs = monotonicMicroseconds();
-        const bool metadataPersisted =
-            persistMetadata(nextSequence, _activeMetadataSlot);
-        metadataUs = monotonicMicroseconds() - phaseStartUs;
-        if (!metadataPersisted) {
-            return OutboxResult::IO_ERROR;
+        if (nextSequence > _reservedHighWater) {
+            const uint64_t remaining =
+                std::numeric_limits<uint64_t>::max() - nextSequence;
+            const uint64_t reservationExtension =
+                std::min(SEQUENCE_RESERVATION_SIZE - 1U, remaining);
+            phaseStartUs = monotonicMicroseconds();
+            const bool metadataPersisted = persistMetadata(
+                nextSequence + reservationExtension, _activeMetadataSlot);
+            metadataUs = monotonicMicroseconds() - phaseStartUs;
+            if (!metadataPersisted) {
+                return OutboxResult::IO_ERROR;
+            }
         }
+        _highWater = nextSequence;
 
         const std::string temporaryPath = recordPath(nextSequence, "tmp");
         const std::string finalPath = recordPath(nextSequence, "msg");
