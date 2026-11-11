@@ -7,6 +7,10 @@
 namespace fortico {
 namespace hal {
 
+namespace {
+constexpr size_t SIM7600_UART_RX_BUFFER_SIZE = 4096U;
+}
+
 bool UartHal::init(uint8_t uartNum, uint32_t baud, int txPin, int rxPin) {
 #ifdef ESP32_TARGET
     switch (uartNum) {
@@ -14,6 +18,11 @@ bool UartHal::init(uint8_t uartNum, uint32_t baud, int txPin, int rxPin) {
         case 1: serial_ = &Serial1; break;
         case 2: serial_ = &Serial2; break;
         default: return false;
+    }
+    if (uartNum == 1U &&
+        serial_->setRxBufferSize(SIM7600_UART_RX_BUFFER_SIZE) !=
+            SIM7600_UART_RX_BUFFER_SIZE) {
+        return false;
     }
     serial_->begin(baud, SERIAL_8N1, rxPin, txPin);
     return true;
