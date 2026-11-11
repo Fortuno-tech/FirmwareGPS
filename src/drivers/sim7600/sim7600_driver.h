@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "drivers/rtc/rtc_driver.h"
+#include "drivers/sim7600/sim7600_idle_callback.h"
 #include "constants/errors.h"
 #include "hal/delay/delay_hal.h"
 #include "hal/uart/uart_hal.h"
@@ -85,6 +86,7 @@ public:
 	bool lockTransaction(uint32_t timeoutMs);
 	void unlockTransaction();
 	void setWatchdog(core::Watchdog* watchdog);
+	void setIdleCallback(Sim7600IdleCallback::Callback callback, void* context);
 	CommandFailure lastCommandFailure() const;
 
 private:
@@ -93,7 +95,8 @@ private:
 						  uint32_t timeoutMs);
 	bool sendDiagnosticCommand(const char* command, char* response,
 						   std::size_t responseSize, uint32_t timeoutMs);
-	void feedWatchdogIfDue(uint32_t& lastFeedMs);
+	static void feedCurrentTaskWatchdog(void* context);
+	void serviceIdleCallbackIfDue(uint32_t& lastCallbackMs);
 	void drainInput();
 	void consumeIncomingByte(uint8_t byte);
 	void resetIncomingParser();
@@ -117,7 +120,7 @@ private:
 	std::size_t _incomingLineLength;
 	bool _incomingMessageReady;
 	bool _incomingConnectionLost;
-	core::Watchdog* _watchdog;
+	Sim7600IdleCallback _idleCallback;
 #ifdef ESP32_TARGET
 	SemaphoreHandle_t _transactionMutex;
 #endif

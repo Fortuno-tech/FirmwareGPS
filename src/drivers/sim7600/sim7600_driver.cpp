@@ -6,6 +6,7 @@
 #include <cstdlib>
 #ifdef ESP32_TARGET
 #include <Arduino.h>
+#include <freertos/task.h>
 #endif
 
 #include "config/hardware_config.h"
@@ -18,8 +19,7 @@ namespace drivers {
 
 Sim7600Driver::Sim7600Driver(hal::UartHal& uartHal, hal::DelayHal& delayHal)
 	: _uartHal(uartHal), _delayHal(delayHal), _initialized(false), _healthy(false), _active(false),
-	  _dataConnected(false), _lastCommandFailure(CommandFailure::NONE),
-	  _watchdog(nullptr)
+	  _dataConnected(false), _lastCommandFailure(CommandFailure::NONE)
 #ifdef ESP32_TARGET
 	  , _transactionMutex(xSemaphoreCreateRecursiveMutex())
 #endif
@@ -85,20 +85,31 @@ Sim7600Driver::CommandFailure Sim7600Driver::lastCommandFailure() const
 
 void Sim7600Driver::setWatchdog(core::Watchdog* watchdog)
 {
-	_watchdog = watchdog;
+	setIdleCallback(watchdog == nullptr ? nullptr :
+		&Sim7600Driver::feedCurrentTaskWatchdog, watchdog);
 }
 
-void Sim7600Driver::feedWatchdogIfDue(uint32_t& lastFeedMs)
+void Sim7600Driver::setIdleCallback(Sim7600IdleCallback::Callback callback,
+									void* context)
+{
+	_idleCallback.set(callback, context);
+}
+
+void Sim7600Driver::feedCurrentTaskWatchdog(void* context)
 {
 #ifdef ESP32_TARGET
-	const uint32_t nowMs = utils::Timer::millis();
-	if (_watchdog != nullptr && nowMs - lastFeedMs >= 500U) {
-		_watchdog->feed(xTaskGetCurrentTaskHandle());
-		lastFeedMs = nowMs;
+	core::Watchdog* watchdog = static_cast<core::Watchdog*>(context);
+	if (watchdog != nullptr) {
+		watchdog->feed(xTaskGetCurrentTaskHandle());
 	}
 #else
-	(void)lastFeedMs;
+	(void)context;
 #endif
+}
+
+void Sim7600Driver::serviceIdleCallbackIfDue(uint32_t& lastCallbackMs)
+{
+	_idleCallback.serviceIfDue(utils::Timer::millis(), lastCallbackMs);
 }
 
 constants::ErrorCode Sim7600Driver::init()
@@ -215,13 +226,17 @@ bool Sim7600Driver::sendCommandUntil(const char* command,
 
 	std::size_t length = 0U;
 	const uint32_t startMs = utils::Timer::millis();
-	uint32_t lastFeedMs = startMs;
+	uint32_t lastCallbackMs = startMs;
 	while (utils::Timer::millis() - startMs < timeoutMs &&
 		    length + 1U < responseSize) {
-		feedWatchdogIfDue(lastFeedMs);
+		serviceIdleCallbackIfDue(lastCallbackMs);
 		uint8_t byte = 0U;
 		if (_uartHal.read(&byte, 1U, 1U) == 0U) {
-			_delayHal.waitMs(10U);
+#ifdef ESP32_TARGET
+			vTaskDelay(1U);
+#else
+			_delayHal.waitMs(1U);
+#endif
 			continue;
 		}
 		response[length++] = static_cast<char>(byte);
@@ -271,12 +286,16 @@ bool Sim7600Driver::writeRaw(const uint8_t* data, std::size_t length,
 	char recent[8]{};
 	std::size_t recentLength = 0U;
 	const uint32_t startMs = utils::Timer::millis();
-	uint32_t lastFeedMs = startMs;
+	uint32_t lastCallbackMs = startMs;
 	while (utils::Timer::millis() - startMs < timeoutMs) {
-		feedWatchdogIfDue(lastFeedMs);
+		serviceIdleCallbackIfDue(lastCallbackMs);
 		uint8_t byte = 0U;
 		if (_uartHal.read(&byte, 1U, 1U) == 0U) {
-			_delayHal.waitMs(10U);
+#ifdef ESP32_TARGET
+			vTaskDelay(1U);
+#else
+			_delayHal.waitMs(1U);
+#endif
 			continue;
 		}
 		if (received + 1U < responseSize) {
@@ -557,14 +576,14 @@ bool Sim7600Driver::waitForNetwork(uint32_t timeoutMs)
 {
 	if (!_initialized || !_active || timeoutMs == 0U) return false;
 	const uint32_t startMs = utils::Timer::millis();
-	uint32_t lastFeedMs = startMs;
+	uint32_t lastCallbackMs = startMs;
 	while (utils::Timer::millis() - startMs < timeoutMs) {
-		feedWatchdogIfDue(lastFeedMs);
+		serviceIdleCallbackIfDue(lastCallbackMs);
 		if (isNetworkRegistered()) {
 			return true;
 		}
 		_delayHal.waitMs(1000U);
-		feedWatchdogIfDue(lastFeedMs);
+		serviceIdleCallbackIfDue(lastCallbackMs);
 	}
 	return false;
 }
@@ -785,14 +804,18 @@ bool Sim7600Driver::downloadCertificate(const char* certificateFile,
 	std::size_t tailLen = 0U;
 	std::size_t totalBytesReceived = 0U;
 	const uint32_t startMs = utils::Timer::millis();
-	uint32_t lastFeedMs = startMs;
+	uint32_t lastCallbackMs = startMs;
 	bool confirmed = false;
 
 	while (utils::Timer::millis() - startMs < 15000U) {
-		feedWatchdogIfDue(lastFeedMs);
+		serviceIdleCallbackIfDue(lastCallbackMs);
 		uint8_t byte = 0U;
 		if (_uartHal.read(&byte, 1U, 5U) == 0U) {
-			_delayHal.waitMs(2U);
+#ifdef ESP32_TARGET
+			vTaskDelay(1U);
+#else
+			_delayHal.waitMs(1U);
+#endif
 			continue;
 		}
 		totalBytesReceived++;
