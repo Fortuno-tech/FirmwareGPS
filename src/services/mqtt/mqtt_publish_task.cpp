@@ -144,10 +144,8 @@ void MqttPublishTask::run()
         vTaskDelay(1U);
 #endif
     };
-    uint64_t lastPollTraceMs = 0U;
     uint64_t lastOutboxTraceMs = 0U;
     uint64_t lastEnqueueTraceMs = 0U;
-    uint64_t lastReplayTraceMs = 0U;
     uint64_t lastPublishTraceMs = 0U;
     const auto traceDue = [](uint64_t& lastTraceMs, uint64_t nowMs) {
         if (nowMs - lastTraceMs < 1000U) return false;
@@ -162,15 +160,13 @@ void MqttPublishTask::run()
         drivers::MqttIncomingMessage incoming{};
         forticoMqttPublishBreadcrumb =
             core::watchdog_diagnostics::MQTT_POLL_INCOMING;
-        bool tracePoll = traceDue(lastPollTraceMs, utils::Timer::millis());
-        if (tracePoll) {
-            Serial.println(F("[MQTT][TRACE] pollIncoming START"));
-        }
+        const uint64_t pollStartMs = utils::Timer::millis();
         const bool hasIncoming = _client.pollIncoming(incoming);
-        if (tracePoll) {
-            Serial.printf("[MQTT][TRACE] pollIncoming END duration=%llu\n",
-                          static_cast<unsigned long long>(
-                              utils::Timer::millis() - lastPollTraceMs));
+        const uint64_t pollDurationMs = utils::Timer::millis() - pollStartMs;
+        if (pollDurationMs >= 100U) {
+            Serial.printf("[MQTT][TRACE] pollIncoming duration=%llu result=%s\n",
+                          static_cast<unsigned long long>(pollDurationMs),
+                          hasIncoming ? "message" : "empty");
         }
         if (hasIncoming) {
             _logger.info(logging::TAG_MQTT,
@@ -282,18 +278,16 @@ void MqttPublishTask::run()
                 core::watchdog_diagnostics::MQTT_OUTBOX_REPLAY;
             _lastTelemetryReplayMs = nowMs;
             ReplayContext context{this};
-            bool traceReplay =
-                traceDue(lastReplayTraceMs, utils::Timer::millis());
             const uint64_t replayStartMs = utils::Timer::millis();
-            if (traceReplay) {
-                Serial.println(F("[MQTT][TRACE] outbox.publishNext START"));
-            }
             const OutboxResult replayResult = _outbox.publishNext(
                 &MqttPublishTask::publishOutboxRecord, &context);
-            if (traceReplay) {
-                Serial.printf("[MQTT][TRACE] outbox.publishNext END duration=%llu result=%u\n",
+            const uint64_t replayDurationMs =
+                utils::Timer::millis() - replayStartMs;
+            if (replayResult != OutboxResult::EMPTY ||
+                replayDurationMs >= 100U) {
+                Serial.printf("[MQTT][TRACE] outbox.publishNext duration=%llu result=%u\n",
                               static_cast<unsigned long long>(
-                                  utils::Timer::millis() - replayStartMs),
+                                  replayDurationMs),
                               static_cast<unsigned int>(replayResult));
             }
             checkpoint();
@@ -310,16 +304,15 @@ void MqttPublishTask::run()
             drivers::MqttIncomingMessage retry{};
             forticoMqttPublishBreadcrumb =
                 core::watchdog_diagnostics::MQTT_POLL_INCOMING;
-            tracePoll = traceDue(lastPollTraceMs, utils::Timer::millis());
-            if (tracePoll) {
-                Serial.println(F("[MQTT][TRACE] retry pollIncoming START"));
-            }
             const uint64_t retryPollStartMs = utils::Timer::millis();
             const bool hasRetry = _client.pollIncoming(retry);
-            if (tracePoll) {
-                Serial.printf("[MQTT][TRACE] retry pollIncoming END duration=%llu\n",
+            const uint64_t retryPollDurationMs =
+                utils::Timer::millis() - retryPollStartMs;
+            if (retryPollDurationMs >= 100U) {
+                Serial.printf("[MQTT][TRACE] retry pollIncoming duration=%llu result=%s\n",
                               static_cast<unsigned long long>(
-                                  utils::Timer::millis() - retryPollStartMs));
+                                  retryPollDurationMs),
+                              hasRetry ? "message" : "empty");
             }
             if (hasRetry) {
                 _logger.info(logging::TAG_MQTT,

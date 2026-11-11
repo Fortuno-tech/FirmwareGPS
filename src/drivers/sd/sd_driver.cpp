@@ -105,33 +105,37 @@ constants::ErrorCode SdDriver::poll()
     }
 
 #ifdef ESP32_TARGET
-    // This poll is scheduled every 100 ms; skip one health check rather than
-    // blocking the SchedulerTask behind a long-running filesystem operation.
-    hal::SdFilesystemLock lock(hardware::SD_HEALTH_POLL_MUTEX_TIMEOUT_MS);
-    if (!lock.locked()) {
-        return constants::ErrorCode::SD_NOT_MOUNTED;
-    }
-
     const uint32_t nowMs = static_cast<uint32_t>(millis());
 
     if (_mounted) {
-        // ⚠️ CRITIQUE : N'interroger la carte SD physiquement qu'une fois toutes les 5 secondes
-        // pour éviter le Card Hammering (CMD13 / Error 0x0d).
-        if (nowMs - _lastHealthCheckMs >= 5000U) {
-            _lastHealthCheckMs = nowMs;
-            if (SD.cardType() == CARD_NONE) {
-                _mounted = false;
-                SD.end();
-                _remountAttempts = 0U;
-            } else {
-                _consecutiveFailures = 0U;
-                return constants::ErrorCode::OK;
-            }
-        } else {
-            // Entre deux vérifications, on considère que la carte va bien
+        if (nowMs - _lastHealthCheckMs < 5000U) {
             _consecutiveFailures = 0U;
             return constants::ErrorCode::OK;
         }
+    } else {
+        const uint32_t cooldownMs =
+            (_remountAttempts < 3U) ? 2000U : 10000U;
+        if (nowMs - _lastRemountAttemptMs < cooldownMs) {
+            return constants::ErrorCode::SD_NOT_MOUNTED;
+        }
+    }
+
+    // Acquire the shared bus only when a health check or remount is due.
+    hal::SdFilesystemLock lock(hardware::SD_HEALTH_POLL_MUTEX_TIMEOUT_MS);
+    if (!lock.locked()) {
+        return _mounted ? constants::ErrorCode::OK
+                        : constants::ErrorCode::SD_NOT_MOUNTED;
+    }
+
+    if (_mounted) {
+        _lastHealthCheckMs = nowMs;
+        if (SD.cardType() != CARD_NONE) {
+            _consecutiveFailures = 0U;
+            return constants::ErrorCode::OK;
+        }
+        _mounted = false;
+        SD.end();
+        _remountAttempts = 0U;
     }
 
     // Card is not mounted — attempt periodic remount with back-off.
