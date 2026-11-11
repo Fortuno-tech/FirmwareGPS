@@ -30,6 +30,13 @@ public:
     ~ModemTransactionGuard() { if (_locked) _modem.unlockTransaction(); }
 
     bool locked() const { return _locked; }
+    void unlock()
+    {
+        if (_locked) {
+            _modem.unlockTransaction();
+            _locked = false;
+        }
+    }
 
 private:
     fortico::drivers::Sim7600Driver& _modem;
@@ -181,7 +188,6 @@ bool CellularMqttClient::connect(const char* host, uint16_t port)
     }
     const bool connected = _modem.sendMqttCommand(
         command, "+CMQTTCONNECT: 0,0", response, sizeof(response), 60000U);
-    _connected.store(connected, std::memory_order_release);
     if (!connected) {
         logMqttFailure("CMQTTCONNECT", response, "+CMQTTCONNECT:");
         releaseResources();
@@ -193,6 +199,8 @@ bool CellularMqttClient::connect(const char* host, uint16_t port)
         _connected.store(false, std::memory_order_release);
         return false;
     }
+    transaction.unlock();
+    _connected.store(true, std::memory_order_release);
     return _connected.load(std::memory_order_acquire);
 }
 
@@ -275,6 +283,7 @@ bool CellularMqttClient::subscribeCommands()
 
 bool CellularMqttClient::pollIncoming(drivers::MqttIncomingMessage& message)
 {
+    if (!_connected.load(std::memory_order_acquire)) return false;
     ModemTransactionGuard transaction(_modem, 0U);
     if (!transaction.locked()) return false;
     if (_modem.takeMqttConnectionLost()) {
@@ -299,15 +308,21 @@ bool CellularMqttClient::publish(const char* topic, const void* payload,
                       _connected.load(std::memory_order_acquire) ? "true" : "false");
         return false;
     }
+    if (!_connected.load(std::memory_order_acquire)) {
+        _logger.debug(logging::TAG_MQTT,
+                      "[MQTT][PUBLISH] deferred until MQTT connection and subscription are ready");
+        return false;
+    }
     ModemTransactionGuard transaction(_modem);
     if (!transaction.locked()) {
         _logger.error(logging::TAG_MQTT,
                       "[MQTT][ERROR] publish failed step=MUTEX response=lock timeout");
         return false;
     }
-    if (!_connected.load(std::memory_order_acquire) || !_modem.isHealthy()) {
+    if (!_connected.load(std::memory_order_acquire) || !_subscribed ||
+        !_modem.isHealthy()) {
         _logger.error(logging::TAG_MQTT,
-                      "[MQTT][ERROR] publish failed step=VALIDATION connected=%s modemHealthy=%s",
+                      "[MQTT][ERROR] publish failed step=VALIDATION ready=%s modemHealthy=%s",
                       _connected.load(std::memory_order_acquire) ? "true" : "false",
                       _modem.isHealthy() ? "true" : "false");
         return false;

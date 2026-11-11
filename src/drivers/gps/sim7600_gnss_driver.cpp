@@ -158,8 +158,10 @@ bool Sim7600GnssDriver::readPosition(types::GpsData& position)
     if (!isHealthy() || !_gnssEnabled) return false;
     char response[kResponseSize]{};
     const uint32_t startMs = utils::Timer::millis();
-    const bool commandOk = sendCommand("AT+CGNSSINFO", response, sizeof(response),
-                                       hardware::SIM7600_GNSS_QUERY_TIMEOUT_MS);
+    const bool commandOk = _modem.sendCommand(
+        "AT+CGNSSINFO", response, sizeof(response),
+        hardware::SIM7600_GNSS_QUERY_TIMEOUT_MS,
+        hardware::SIM7600_GNSS_MUTEX_TIMEOUT_MS);
     const Sim7600Driver::CommandFailure commandFailure = _modem.lastCommandFailure();
     const uint32_t durationMs = utils::Timer::millis() - startMs;
 #ifdef ESP32_TARGET

@@ -202,7 +202,16 @@ void Sim7600Driver::reset()
 bool Sim7600Driver::sendCommand(const char* command, char* response,
 								std::size_t responseSize, uint32_t timeoutMs)
 {
-	return sendCommandUntil(command, "\nOK", response, responseSize, timeoutMs);
+	return sendCommand(command, response, responseSize, timeoutMs,
+					   hardware::SIM7600_UART_MUTEX_TIMEOUT_MS);
+}
+
+bool Sim7600Driver::sendCommand(const char* command, char* response,
+								std::size_t responseSize, uint32_t timeoutMs,
+								uint32_t mutexTimeoutMs)
+{
+	return sendCommandUntil(command, "\nOK", response, responseSize, timeoutMs,
+							mutexTimeoutMs);
 }
 
 bool Sim7600Driver::sendMqttCommand(const char* command,
@@ -210,18 +219,20 @@ bool Sim7600Driver::sendMqttCommand(const char* command,
 								std::size_t responseSize, uint32_t timeoutMs)
 {
 	return sendCommandUntil(command, successfulUrc, response, responseSize,
-							timeoutMs);
+							timeoutMs, hardware::SIM7600_UART_MUTEX_TIMEOUT_MS);
 }
 
 bool Sim7600Driver::beginMqttInput(const char* command, char* response,
 								  std::size_t responseSize, uint32_t timeoutMs)
 {
-	return sendCommandUntil(command, ">", response, responseSize, timeoutMs);
+	return sendCommandUntil(command, ">", response, responseSize, timeoutMs,
+							hardware::SIM7600_UART_MUTEX_TIMEOUT_MS);
 }
 
 bool Sim7600Driver::sendCommandUntil(const char* command,
 								  const char* completionToken, char* response,
-								  std::size_t responseSize, uint32_t timeoutMs)
+								  std::size_t responseSize, uint32_t timeoutMs,
+								  uint32_t mutexTimeoutMs)
 {
 	_lastCommandFailure = CommandFailure::NONE;
 	if (!_initialized || !_active || command == nullptr || response == nullptr ||
@@ -229,7 +240,7 @@ bool Sim7600Driver::sendCommandUntil(const char* command,
 		_lastCommandFailure = CommandFailure::INVALID;
 		return false;
 	}
-	if (!lockTransaction(hardware::SIM7600_UART_MUTEX_TIMEOUT_MS)) {
+	if (!lockTransaction(mutexTimeoutMs)) {
 		_lastCommandFailure = CommandFailure::MUTEX_TIMEOUT;
 		return false;
 	}
@@ -808,7 +819,8 @@ bool Sim7600Driver::downloadCertificate(const char* certificateFile,
 				  certificateFile, static_cast<unsigned int>(certLen));
 
 	if (!sendCommandUntil(command, ">", promptResponse, sizeof(promptResponse),
-						  hardware::SIM7600_AT_TIMEOUT_LONG_MS)) {
+						  hardware::SIM7600_AT_TIMEOUT_LONG_MS,
+						  hardware::SIM7600_UART_MUTEX_TIMEOUT_MS)) {
 #ifdef ESP32_TARGET
 		Serial.printf("[PROV] Prompt '>' not received: '%s'\n", promptResponse);
 #endif

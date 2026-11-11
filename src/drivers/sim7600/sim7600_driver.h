@@ -53,6 +53,9 @@ public:
 
 	bool sendCommand(const char* command, char* response,
 					 std::size_t responseSize, uint32_t timeoutMs);
+	bool sendCommand(const char* command, char* response,
+					 std::size_t responseSize, uint32_t timeoutMs,
+					 uint32_t mutexTimeoutMs);
 	/// Attend l'URC final MQTT attendu ; un simple "OK" intermÃ©diaire ne suffit pas.
 	bool sendMqttCommand(const char* command, const char* successfulUrc,
 						 char* response, std::size_t responseSize,
@@ -92,7 +95,7 @@ public:
 private:
 	bool sendCommandUntil(const char* command, const char* completionToken,
 						  char* response, std::size_t responseSize,
-						  uint32_t timeoutMs);
+						  uint32_t timeoutMs, uint32_t mutexTimeoutMs);
 	bool sendDiagnosticCommand(const char* command, char* response,
 						   std::size_t responseSize, uint32_t timeoutMs);
 	static void feedCurrentTaskWatchdog(void* context);

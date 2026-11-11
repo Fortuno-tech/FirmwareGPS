@@ -270,6 +270,12 @@ void MqttPublishTask::run()
             }
         }
 
+        if (!_client.connected()) {
+            checkpoint();
+            vTaskDelay(pdMS_TO_TICKS(10U));
+            continue;
+        }
+
         if (_outboxReady && _client.connected() &&
             nowMs - _lastTelemetryReplayMs >= 100U) {
             forticoMqttPublishBreadcrumb =
