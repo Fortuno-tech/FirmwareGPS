@@ -63,6 +63,9 @@ private:
     uint64_t _lastOutboxAttemptMs;
     uint64_t _lastTelemetryReplayMs;
     uint64_t _lastGeneralPublishAttemptMs;
+    uint32_t _outboxCooperationCount;
+    uint32_t _outboxPauseTotalMs;
+    uint32_t _outboxPauseMaxMs;
 #ifdef ESP32_TARGET
     TaskHandle_t _taskHandle;
     SemaphoreHandle_t _startGate;

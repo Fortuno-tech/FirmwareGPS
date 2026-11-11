@@ -36,7 +36,8 @@ MqttPublishTask::MqttPublishTask(MqttPublishQueue& queue,
             _watchdog(nullptr), _pendingTelemetry{}, _hasPendingTelemetry(false),
             _pendingGeneral{}, _hasPendingGeneral(false), _outboxReady(false),
             _lastOutboxAttemptMs(0U), _lastTelemetryReplayMs(0U),
-            _lastGeneralPublishAttemptMs(0U)
+            _lastGeneralPublishAttemptMs(0U), _outboxCooperationCount(0U),
+            _outboxPauseTotalMs(0U), _outboxPauseMaxMs(0U)
 #ifdef ESP32_TARGET
       , _taskHandle(nullptr), _startGate(xSemaphoreCreateBinary())
 #endif
@@ -105,11 +106,18 @@ void MqttPublishTask::cooperateWithOutbox(void* context)
     if (task->_watchdog != nullptr) {
         task->_watchdog->feed(xTaskGetCurrentTaskHandle());
     }
+    const uint32_t pauseStartMs = utils::Timer::millis();
 #ifdef ESP32_TARGET
     vTaskDelay(delayTicksAtLeastOnce(5U));
 #else
     vTaskDelay(1U);
 #endif
+    const uint32_t pauseMs = utils::Timer::millis() - pauseStartMs;
+    ++task->_outboxCooperationCount;
+    task->_outboxPauseTotalMs += pauseMs;
+    if (pauseMs > task->_outboxPauseMaxMs) {
+        task->_outboxPauseMaxMs = pauseMs;
+    }
 }
 
 void MqttPublishTask::run()
@@ -182,9 +190,17 @@ void MqttPublishTask::run()
                 Serial.println(F("[MQTT][TRACE] outbox.begin START"));
             }
             const uint64_t outboxStartMs = nowMs;
+            _outboxCooperationCount = 0U;
+            _outboxPauseTotalMs = 0U;
+            _outboxPauseMaxMs = 0U;
             const OutboxResult beginResult = _outbox.begin();
             nowMs = utils::Timer::millis();
             _lastOutboxAttemptMs = nowMs;
+            _logger.info(logging::TAG_MQTT,
+                         "[OUTBOX][METRICS] op=begin callbacks=%lu pause_total_ms=%lu pause_max_ms=%lu",
+                         static_cast<unsigned long>(_outboxCooperationCount),
+                         static_cast<unsigned long>(_outboxPauseTotalMs),
+                         static_cast<unsigned long>(_outboxPauseMaxMs));
             if (traceOutbox) {
                 Serial.printf("[MQTT][TRACE] outbox.begin END duration=%llu result=%u\n",
                               static_cast<unsigned long long>(
@@ -219,12 +235,20 @@ void MqttPublishTask::run()
             if (traceEnqueue) {
                 Serial.println(F("[MQTT][TRACE] outbox.enqueue START"));
             }
+            _outboxCooperationCount = 0U;
+            _outboxPauseTotalMs = 0U;
+            _outboxPauseMaxMs = 0U;
             const OutboxResult enqueueResult = _outbox.enqueue(
                 _pendingTelemetry.topic,
                 reinterpret_cast<const uint8_t*>(_pendingTelemetry.payload),
                 _pendingTelemetry.length, sequence);
             nowMs = utils::Timer::millis();
             _lastOutboxAttemptMs = nowMs;
+            _logger.info(logging::TAG_MQTT,
+                         "[OUTBOX][METRICS] op=enqueue callbacks=%lu pause_total_ms=%lu pause_max_ms=%lu",
+                         static_cast<unsigned long>(_outboxCooperationCount),
+                         static_cast<unsigned long>(_outboxPauseTotalMs),
+                         static_cast<unsigned long>(_outboxPauseMaxMs));
             if (traceEnqueue) {
                 Serial.printf("[MQTT][TRACE] outbox.enqueue END duration=%llu result=%u\n",
                               static_cast<unsigned long long>(
