@@ -38,6 +38,8 @@ public:
 	static bool alarm(const types::AlertEvent& alert,
 						 const MqttDeviceContext& context,
 						 char* output, std::size_t outputSize);
+	static bool buttonPress(const MqttDeviceContext& context,
+							char* output, std::size_t outputSize);
 	static bool status(const MqttDeviceContext& context, uint32_t uptime,
 						uint32_t freeHeap, bool mqttConnected, bool simConnected,
 						bool gpsConnected, bool sdMounted, bool temperatureValid,

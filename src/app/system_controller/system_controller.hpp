@@ -138,6 +138,7 @@ private:
 	uint64_t _lastHeartbeatMs;
 	uint64_t _lastAuthenticationTimestamp;
 	uint64_t _lastGpsLogMs;
+	uint64_t _lastFuelLogMs;
 	uint64_t _lastAlertTimestamp;
 	types::AlertCode _lastAlertCode;
 	bool _hasProcessedAlert;
@@ -161,6 +162,7 @@ private:
 	void setBootStage(BootStage stage, const char* message);
 	bool failBoot(const char* message, constants::ErrorCode error);
 	void logGpsPosition();
+	void logFuelStatus();
 	void logBatteryStatus();
 	void processAlerts();
 	void processSystemEvents();

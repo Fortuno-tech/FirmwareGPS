@@ -46,6 +46,7 @@ public:
 							 bool success, const char* error,
 							 types::RelayState relayState);
 	bool publishAlarm(const types::AlertEvent& alert);
+	bool publishButtonPress();
 	bool publishStatus(bool mqttConnected, bool simConnected,
 					   bool gpsConnected, bool sdMounted);
 
@@ -67,6 +68,7 @@ private:
 	uint64_t _lastPublishMs;
 	uint64_t _lastEnqueueAttemptMs;
 	uint64_t _lastSlowPublishMs;
+	uint64_t _lastFuelPublishMs;
 	bool _activeTracking;
 };
 

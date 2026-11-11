@@ -36,8 +36,10 @@ public:
 	void onEvent(const types::Event& event) override;
 	void subscribeTo(interfaces::ISubscriber& eventBus);
 
+	bool isInitialized() const;
 	bool raise(types::AlertCode code, types::AlertSeverity severity,
 			   uint64_t timestamp = 0U);
+	bool consumeSosButtonPress(uint64_t& timestamp);
 	bool hasPendingAlert() const;
 	types::AlertEvent pendingAlert() const;
 	void clear();
@@ -54,6 +56,8 @@ private:
 	bool _initialized;
 	bool _alertActive;
 	bool _eventPending;
+	bool _sosButtonPressPending;
+	uint64_t _sosButtonPressTimestamp;
 	types::Event _pendingEvent;
 	types::AlertEvent _pending;
 	AlertPattern _pattern;

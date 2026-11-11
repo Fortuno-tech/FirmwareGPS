@@ -244,23 +244,62 @@ bool PayloadBuilder::alarm(const types::AlertEvent& alert,
 	EscapedContext escaped{};
 	if (!prepareContext(context, escaped) || !writeTimestamp(context, timestamp, sizeof(timestamp))) return false;
 	const char* type = "UNKNOWN";
+	const char* reason = "UNKNOWN";
 	switch (alert.code) {
-		case types::AlertCode::AUTH_DENIED: type = "UNAUTHORIZED_DRIVER"; break;
-		case types::AlertCode::SOS_BUTTON: type = "SOS"; break;
-		case types::AlertCode::BATTERY_LOW: type = "LOW_BATTERY"; break;
-		case types::AlertCode::FUEL_ANOMALY: type = "LOW_FUEL"; break;
-		case types::AlertCode::GPS_LOST: type = "GPS_LOST"; break;
-		case types::AlertCode::NETWORK_LOST: type = "NETWORK_LOST"; break;
-		case types::AlertCode::RELAY_FAULT: type = "ENGINE_BLOCKED"; break;
-		case types::AlertCode::DIAGNOSTIC_WARNING: type = "DIAGNOSTIC_WARNING"; break;
+		case types::AlertCode::AUTH_DENIED:
+			type = "UNAUTHORIZED_DRIVER";
+			reason = "AUTHENTICATION_DENIED";
+			break;
+		case types::AlertCode::SOS_BUTTON:
+			type = "SOS";
+			reason = "SOS_BUTTON_PRESSED";
+			break;
+		case types::AlertCode::BATTERY_LOW:
+			type = "LOW_BATTERY";
+			reason = "BATTERY_CRITICAL";
+			break;
+		case types::AlertCode::FUEL_ANOMALY:
+			type = "LOW_FUEL";
+			reason = "FUEL_ANOMALY";
+			break;
+		case types::AlertCode::GPS_LOST:
+			type = "GPS_LOST";
+			reason = "GPS_SIGNAL_LOST";
+			break;
+		case types::AlertCode::NETWORK_LOST:
+			type = "NETWORK_LOST";
+			reason = "CELLULAR_NETWORK_LOST";
+			break;
+		case types::AlertCode::RELAY_FAULT:
+			type = "ENGINE_BLOCKED";
+			reason = "RELAY_FAULT";
+			break;
+		case types::AlertCode::DIAGNOSTIC_WARNING:
+			type = "DIAGNOSTIC_WARNING";
+			reason = "DIAGNOSTIC_WARNING";
+			break;
 	}
 	const char* severity = "LOW";
 	if (alert.severity == types::AlertSeverity::MEDIUM) severity = "MEDIUM";
 	if (alert.severity == types::AlertSeverity::HIGH_SEVERITY) severity = "HIGH";
 	const int written = std::snprintf(
 		output, outputSize,
-		"{\"deviceId\":\"%s\",\"vehicleId\":\"%s\",\"timestamp\":%s,\"type\":\"%s\",\"severity\":\"%s\",\"active\":true}",
-		escaped.deviceId, escaped.vehicleId, timestamp, type, severity);
+		"{\"deviceId\":\"%s\",\"vehicleId\":\"%s\",\"timestamp\":%s,\"type\":\"%s\",\"reason\":\"%s\",\"severity\":\"%s\",\"active\":true}",
+		escaped.deviceId, escaped.vehicleId, timestamp, type, reason, severity);
+	return written >= 0 && static_cast<std::size_t>(written) < outputSize;
+}
+
+bool PayloadBuilder::buttonPress(const MqttDeviceContext& context,
+								 char* output, std::size_t outputSize)
+{
+	char timestamp[32]{};
+	EscapedContext escaped{};
+	if (!prepareContext(context, escaped) ||
+		!writeTimestamp(context, timestamp, sizeof(timestamp))) return false;
+	const int written = std::snprintf(
+		output, outputSize,
+		"{\"deviceId\":\"%s\",\"vehicleId\":\"%s\",\"timestamp\":%s,\"button\":\"SOS\",\"event\":\"pressed\",\"reason\":\"SOS_BUTTON_PRESSED\",\"pressed\":true}",
+		escaped.deviceId, escaped.vehicleId, timestamp);
 	return written >= 0 && static_cast<std::size_t>(written) < outputSize;
 }
 

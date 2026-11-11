@@ -16,6 +16,7 @@ NVS and is not the vehicle ID.
 | Device publishes | `fleet/VEH001/gps` | 1 | No | GPS channel |
 | Device publishes | `fleet/VEH001/fuel` | 1 | No | Fuel channel |
 | Device publishes | `fleet/VEH001/battery` | 1 | No | Battery channel |
+| Device publishes | `fleet/VEH001/button` | 1 | No | Physical button events |
 | Device publishes | `fleet/VEH001/rfid` | 1 | No | RFID event |
 | Device publishes | `fleet/VEH001/alarm` | 1 | No | Alarm |
 | Device publishes | `fleet/VEH001/status` | 1 | No | Device status |
@@ -146,12 +147,18 @@ Channel payloads are currently produced as follows:
 * `gps`: device/vehicle IDs, nullable timestamp, latitude, longitude, altitude,
   speed, course, satellites, `fix`, and `fixAgeMs`.
 * `fuel`: device/vehicle IDs, nullable timestamp, liters, percentage, anomaly.
+  Published every 30 seconds, including while waiting for a driver badge.
 * `battery`: device/vehicle IDs, nullable timestamp, voltage, percentage, and
   critical flag.
+* `button`: device/vehicle IDs, nullable timestamp, button name, pressed event,
+  stable reason, and pressed state. A physical SOS press is published on
+  `fleet/<vehicleId>/button`.
+* `alarm`: device/vehicle IDs, nullable timestamp, an alert `type`, a stable
+  machine-readable `reason`, severity, and active flag. A physical SOS button
+  press is reported as `type: "SOS"` and `reason: "SOS_BUTTON_PRESSED"`.
 * `rfid`: event data and authorization result.
 * `engine`: relay state and local authorization, or the execution confirmation
   schema above.
-* `alarm`: alert event and context.
 * `status`: uptime, free heap, temperature, connectivity/service states,
   nullable timestamp, and firmware.
 

@@ -22,7 +22,7 @@ TelemetryService::TelemetryService(managers::TelemetryManager& manager,
 	  _running(false), _hasPendingPayload(false),
 	  _publishIntervalMs(5000U), _lastPublishMs(0U),
 	  _lastEnqueueAttemptMs(0U),
-	  _lastSlowPublishMs(0U),
+	  _lastSlowPublishMs(0U), _lastFuelPublishMs(0U),
 	  _activeTracking(false) {}
 
 bool TelemetryService::start()
@@ -36,6 +36,7 @@ bool TelemetryService::start()
 	_lastPublishMs = 0U;
 	_lastEnqueueAttemptMs = 0U;
 	_lastSlowPublishMs = 0U;
+	_lastFuelPublishMs = 0U;
 	_hasPendingPayload = false;
 	return true;
 }
@@ -185,6 +186,17 @@ bool TelemetryService::publishAlarm(const types::AlertEvent& alert)
 	return enqueueChannel("alarm", payload, std::strlen(payload), true);
 }
 
+bool TelemetryService::publishButtonPress()
+{
+	if (_sink == nullptr || _rtcDriver == nullptr ||
+		!MqttContext::build(_mqttContext, *_rtcDriver)) return false;
+	char payload[384]{};
+	if (!PayloadBuilder::buttonPress(_mqttContext, payload, sizeof(payload))) {
+		return false;
+	}
+	return enqueueChannel("button", payload, std::strlen(payload), true);
+}
+
 bool TelemetryService::publishStatus(bool mqttConnected, bool simConnected,
 								 bool gpsConnected, bool sdMounted)
 {
@@ -207,11 +219,24 @@ void TelemetryService::update()
 	if (_gpsService != nullptr) _manager.setGps(_gpsService->data());
 	_manager.update();
 
+	const uint64_t nowMs = utils::Timer::millis();
+	if (nowMs - _lastFuelPublishMs >= 30000U) {
+		_lastFuelPublishMs = nowMs;
+		if (_rtcDriver != nullptr &&
+			MqttContext::build(_mqttContext, *_rtcDriver)) {
+			char fuelPayload[512]{};
+			if (PayloadBuilder::fuel(_manager.packet(), _mqttContext,
+									 fuelPayload, sizeof(fuelPayload))) {
+				enqueueChannel("fuel", fuelPayload,
+							   std::strlen(fuelPayload), false);
+			}
+		}
+	}
+
 	// Le suivi actif ne génère pas de nouvelles mesures sans authentification,
 	// mais un payload déjà retenu après erreur de stockage doit être réessayé.
 	if (!_activeTracking && !_hasPendingPayload) return;
 
-	const uint64_t nowMs = utils::Timer::millis();
 	if (!_hasPendingPayload && nowMs - _lastPublishMs < _publishIntervalMs) return;
 	if (_hasPendingPayload &&
 		nowMs - _lastEnqueueAttemptMs < 1000U) return;
@@ -246,11 +271,6 @@ void TelemetryService::update()
 					   std::strlen(auxiliaryPayload), false);
 	}
 	if (nowMs - _lastSlowPublishMs < 30000U) return;
-	if (PayloadBuilder::fuel(_manager.packet(), _mqttContext,
-						auxiliaryPayload, sizeof(auxiliaryPayload))) {
-		enqueueChannel("fuel", auxiliaryPayload,
-					   std::strlen(auxiliaryPayload), false);
-	}
 	if (PayloadBuilder::battery(_manager.packet(), _mqttContext,
 							auxiliaryPayload, sizeof(auxiliaryPayload))) {
 		enqueueChannel("battery", auxiliaryPayload,

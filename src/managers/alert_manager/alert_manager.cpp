@@ -9,7 +9,8 @@ AlertManager::AlertManager(drivers::ButtonDriver& button,
 						   drivers::BuzzerDriver& buzzer,
 						   drivers::LedDriver& led)
 	: _button(button), _buzzer(buzzer), _led(led), _initialized(false),
-	  _alertActive(false), _eventPending(false), _pendingEvent{}, _pending{},
+	  _alertActive(false), _eventPending(false), _sosButtonPressPending(false),
+	  _sosButtonPressTimestamp(0U), _pendingEvent{}, _pending{},
 	  _pattern(AlertPattern::OFF), _patternTimerMs(0U), _alarmStartTimeMs(0U),
 	  _ledState(false)
 {
@@ -17,20 +18,26 @@ AlertManager::AlertManager(drivers::ButtonDriver& button,
 
 void AlertManager::init()
 {
-	_button.init();
-	_buzzer.init();
-	_led.init();
-	_initialized = true;
-	clear();
+	const constants::ErrorCode buttonResult = _button.init();
+	const constants::ErrorCode buzzerResult = _buzzer.init();
+	const constants::ErrorCode ledResult = _led.init();
+	_initialized = buttonResult == constants::ErrorCode::OK &&
+				   buzzerResult == constants::ErrorCode::OK &&
+				   ledResult == constants::ErrorCode::OK;
+	if (_initialized) clear();
 }
 
 void AlertManager::update()
 {
 	if (!_initialized) return;
 	_button.poll();
-	if (_button.wasPressed() || _button.wasLongPressed()) {
+	const bool pressed = _button.wasPressed();
+	(void)_button.wasLongPressed();
+	if (pressed) {
+		_sosButtonPressTimestamp = utils::Timer::millis();
+		_sosButtonPressPending = true;
 		raise(types::AlertCode::SOS_BUTTON, types::AlertSeverity::HIGH_SEVERITY,
-			  utils::Timer::millis());
+			  _sosButtonPressTimestamp);
 		setPattern(AlertPattern::SOS);
 	}
 
@@ -128,6 +135,8 @@ void AlertManager::reset()
 {
 	_alertActive = false;
 	_eventPending = false;
+	_sosButtonPressPending = false;
+	_sosButtonPressTimestamp = 0U;
 	_pendingEvent = {};
 	_pending = {};
 	_pattern = AlertPattern::OFF;
@@ -167,12 +176,23 @@ bool AlertManager::raise(types::AlertCode code, types::AlertSeverity severity,
 	return true;
 }
 
+bool AlertManager::isInitialized() const { return _initialized; }
 bool AlertManager::hasPendingAlert() const { return _alertActive; }
 types::AlertEvent AlertManager::pendingAlert() const { return _pending; }
+
+bool AlertManager::consumeSosButtonPress(uint64_t& timestamp)
+{
+	if (!_sosButtonPressPending) return false;
+	timestamp = _sosButtonPressTimestamp;
+	_sosButtonPressPending = false;
+	return true;
+}
 
 void AlertManager::clear()
 {
 	_alertActive = false;
+	_sosButtonPressPending = false;
+	_sosButtonPressTimestamp = 0U;
 	_pending = {};
 	_pattern = AlertPattern::OFF;
 	_buzzer.off();

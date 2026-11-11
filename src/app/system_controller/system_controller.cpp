@@ -48,6 +48,7 @@ SystemController::SystemController(
 	  _lastRfidHealthy(false),
 	  _lastSdHealthy(false), _healthStateKnown(false), _lastHeartbeatMs(0U),
 	  _lastAuthenticationTimestamp(0U), _lastGpsLogMs(0U),
+	  _lastFuelLogMs(0U),
 	  _lastAlertTimestamp(0U), _lastAlertCode(types::AlertCode::DIAGNOSTIC_WARNING),
 	  _hasProcessedAlert(false), _lastBatteryLogMs(0U), _lastStatusPublishMs(0U),
 	  _lastPublishedRelayState(types::RelayState::LOCKED), _relayStateKnown(false),
@@ -85,11 +86,23 @@ bool SystemController::init()
 	_powerManager.init();
 	_otaManager.init();
 	_relayManager.init();
-	if (_fuelDriver.init() != constants::ErrorCode::OK ||
-		_rtcDriver.init() != constants::ErrorCode::OK) {
+	_alertManager.init();
+	if (!_alertManager.isInitialized()) {
+		transitionTo(types::SystemState::ERROR);
+		return failBoot("initialisation bouton SOS ou alarme impossible",
+						constants::ErrorCode::UNKNOWN);
+	}
+	if (_fuelDriver.init() != constants::ErrorCode::OK) {
 		_alertManager.setPattern(managers::AlertPattern::ERROR);
 		transitionTo(types::SystemState::ERROR);
-		return failBoot("initialisation driver fuel ou RTC impossible",
+		return failBoot("initialisation driver fuel impossible",
+						constants::ErrorCode::FUEL_SENSOR_FAILURE);
+	}
+	_fuelManager.init();
+	if (_rtcDriver.init() != constants::ErrorCode::OK) {
+		_alertManager.setPattern(managers::AlertPattern::ERROR);
+		transitionTo(types::SystemState::ERROR);
+		return failBoot("initialisation driver RTC impossible",
 						constants::ErrorCode::UNKNOWN);
 	}
 	const constants::ErrorCode sdInitResult = _sdDriver.init();
@@ -111,7 +124,6 @@ bool SystemController::init()
 		return failBoot("initialisation service de stockage impossible",
 						constants::ErrorCode::NVS_READ_FAILED);
 	}
-	_alertManager.init();
 	_alertManager.subscribeTo(_eventBus);
 
 	// Souscriptions EventBus pour le flux de contrôle
@@ -219,7 +231,9 @@ void SystemController::update()
 
 	// Synchronisation de l'état du relais et du carburant dans le service de télémétrie
 	_telemetryService.setRelay(_relayManager.state());
+	_fuelManager.process();
 	_telemetryService.setFuel(_fuelManager.getLevel());
+	logFuelStatus();
 
 	// Traitement selon la Machine à États Fortico (FSM)
 	const types::AuthenticationDecision decision = _authenticationService.decision();
@@ -389,6 +403,11 @@ void SystemController::update()
 	}
 
 	_alertManager.update();
+	uint64_t sosButtonTimestamp = 0U;
+	if (_alertManager.consumeSosButtonPress(sosButtonTimestamp)) {
+		processEvent({constants::EventID::SOS_BUTTON_PRESSED,
+					  sosButtonTimestamp, 0U});
+	}
 	_alertManager.process();
 	processAlerts();
 
@@ -425,10 +444,6 @@ void SystemController::update()
 		_relayStateKnown = true;
 	}
 
-	_fuelManager.update();
-	_fuelManager.process();
-
-	_fuelDriver.poll();
 	_rtcDriver.poll();
 	_sdDriver.poll();
 
@@ -501,6 +516,27 @@ void SystemController::logBatteryStatus()
 	_logger.info(logging::TAG_POWER,
 				 "Batterie: etat=%s (alimentation stable)",
 				 stateStr);
+}
+
+void SystemController::logFuelStatus()
+{
+	const uint64_t nowMs = utils::Timer::millis();
+	if (nowMs - _lastFuelLogMs < 10000U) return;
+	_lastFuelLogMs = nowMs;
+
+	const types::FuelLevel level = _fuelManager.getLevel();
+	float voltage = 0.0F;
+	if (level.percentage < 0.0F || !_fuelDriver.readVoltage(voltage)) {
+		_logger.warn(logging::TAG_SYSTEM_CONTROLLER,
+					 "sonde carburant indisponible: GPIO36, mesure invalide");
+		return;
+	}
+
+	_logger.info(logging::TAG_SYSTEM_CONTROLLER,
+				 "carburant: GPIO36=%.3fV niveau=%.1f%% volume=%.1fL",
+				 static_cast<double>(voltage),
+				 static_cast<double>(level.percentage),
+				 static_cast<double>(level.liters));
 }
 
 void SystemController::stop()
@@ -781,6 +817,10 @@ void SystemController::processEvent(const types::Event& event)
 			_relayManager.submit({types::RelayCmd::CUT, types::RelaySource::BUTTON_SOS, event.timestamp});
 			_telemetryService.setActiveTracking(false);
 			_alertManager.setPattern(managers::AlertPattern::SOS);
+			if (!_telemetryService.publishButtonPress()) {
+				_logger.warn(logging::TAG_SYSTEM_CONTROLLER,
+							 "publication MQTT du bouton SOS non mise en file");
+			}
 			if (_connectivityTask.mqttConnected()) {
 				_telemetryService.forcePublish();
 			}
