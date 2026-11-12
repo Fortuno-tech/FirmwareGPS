@@ -23,6 +23,7 @@ TelemetryService::TelemetryService(managers::TelemetryManager& manager,
 	  _publishIntervalMs(5000U), _lastPublishMs(0U),
 	  _lastEnqueueAttemptMs(0U),
 	  _lastSlowPublishMs(0U), _lastFuelPublishMs(0U),
+	  _lastBatteryPublishMs(0U),
 	  _activeTracking(false) {}
 
 bool TelemetryService::start()
@@ -37,6 +38,7 @@ bool TelemetryService::start()
 	_lastEnqueueAttemptMs = 0U;
 	_lastSlowPublishMs = 0U;
 	_lastFuelPublishMs = 0U;
+	_lastBatteryPublishMs = 0U;
 	_hasPendingPayload = false;
 	return true;
 }
@@ -232,6 +234,18 @@ void TelemetryService::update()
 			}
 		}
 	}
+	if (nowMs - _lastBatteryPublishMs >= 30000U) {
+		_lastBatteryPublishMs = nowMs;
+		if (_rtcDriver != nullptr &&
+			MqttContext::build(_mqttContext, *_rtcDriver)) {
+			char batteryPayload[512]{};
+			if (PayloadBuilder::battery(_manager.packet(), _mqttContext,
+										batteryPayload, sizeof(batteryPayload))) {
+				enqueueChannel("battery", batteryPayload,
+							   std::strlen(batteryPayload), false);
+			}
+		}
+	}
 
 	// Le suivi actif ne génère pas de nouvelles mesures sans authentification,
 	// mais un payload déjà retenu après erreur de stockage doit être réessayé.
@@ -271,11 +285,6 @@ void TelemetryService::update()
 					   std::strlen(auxiliaryPayload), false);
 	}
 	if (nowMs - _lastSlowPublishMs < 30000U) return;
-	if (PayloadBuilder::battery(_manager.packet(), _mqttContext,
-							auxiliaryPayload, sizeof(auxiliaryPayload))) {
-		enqueueChannel("battery", auxiliaryPayload,
-					   std::strlen(auxiliaryPayload), false);
-	}
 	_lastSlowPublishMs = nowMs;
 }
 

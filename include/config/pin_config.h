@@ -123,8 +123,7 @@ constexpr uint8_t BUTTON_SOS = 25;
 //    contrairement à ADC2)
 // ============================================================================
 
-/// Tension batterie véhicule (12V nominal), ADC1_CH6 — pont diviseur obligatoire
-/// (Pinout V4, note d'intégration n°3)
+/// Ancienne entrée analogique batterie (remplacée par INA219 I2C, adresse 0x40).
 constexpr uint8_t BATTERY_ADC = 34;
 
 /// Sonde de température, ADC1_CH4 

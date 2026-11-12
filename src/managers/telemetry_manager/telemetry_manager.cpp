@@ -22,12 +22,15 @@ void TelemetryManager::init()
 void TelemetryManager::update()
 {
 	if (!_initialized) return;
-	_battery.poll();
 	float voltage = 0.0F;
 	if (_battery.readVoltage(voltage)) {
 		_packet.battery.voltage = voltage;
 		_packet.battery.percentage = _battery.readPercentage();
 		_packet.battery.isCritical = _battery.isCritical();
+		float currentAmps = 0.0F;
+		if (_battery.readCurrent(currentAmps)) {
+			_packet.battery.currentAmps = currentAmps;
+		}
 	}
 	_packet.timestamp = utils::Timer::millis();
 	++_packet.seq;

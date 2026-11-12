@@ -69,6 +69,7 @@ private:
 	uint64_t _lastEnqueueAttemptMs;
 	uint64_t _lastSlowPublishMs;
 	uint64_t _lastFuelPublishMs;
+	uint64_t _lastBatteryPublishMs;
 	bool _activeTracking;
 };
 

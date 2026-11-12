@@ -8,8 +8,9 @@ namespace fortico {
 namespace types {
 
 struct BatteryState {
-    float voltage;       ///< tension réelle après pont diviseur (hardware_config.h)
-    float percentage;    ///< estimation grossière, non linéaire par nature (plomb-acide 12V)
+    float voltage;       ///< tension batterie mesurée par INA219 (V)
+    float currentAmps;   ///< courant signé dans le sens VIN+ vers VIN- (A)
+    float percentage;    ///< estimation tensionnelle grossière, pas un SOC précis
     bool isCritical;      ///< vrai si voltage < hw::BATTERY_CRITICAL_VOLTAGE (hardware_config.h)
 };
 

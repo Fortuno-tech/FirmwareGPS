@@ -14,6 +14,9 @@ public:
 	void update();
 	PowerState state() const;
 	bool shouldSleep() const;
+	bool readVoltage(float& voltage) const;
+	bool readCurrent(float& currentAmps) const;
+	float batteryPercentage() const;
 
 private:
 	drivers::BatteryDriver& _battery;

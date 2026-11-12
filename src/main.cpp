@@ -73,7 +73,7 @@ fortico::hal::AdcHal g_adcHal;
 fortico::hal::NvsHal g_nvsHal;
 fortico::hal::SpiHal g_spiHal;
 
-fortico::drivers::BatteryDriver g_battery(g_adcHal);
+fortico::drivers::BatteryDriver g_battery(g_i2cHal);
 fortico::drivers::NvsDriver g_nvsDriver(g_nvsHal);
 fortico::drivers::BuzzerDriver g_buzzer(g_gpioHal);
 fortico::drivers::ButtonDriver g_button(g_gpioHal);
@@ -444,6 +444,8 @@ void setup()
                     Serial.println(F("[I2C]  -> 0x68 : RTC DS3231 [OK]"));
                 } else if (i2cScanAddrs[i] == 0x24) {
                     Serial.println(F("[I2C]  -> 0x24 : RFID PN532 [OK]"));
+                } else if (i2cScanAddrs[i] == 0x40) {
+                    Serial.println(F("[I2C]  -> 0x40 : Moniteur batterie INA219 [OK]"));
                 } else {
                     Serial.printf("[I2C]  -> 0x%02X : Peripherique detecte\n", i2cScanAddrs[i]);
                 }

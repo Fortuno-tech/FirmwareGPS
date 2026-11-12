@@ -411,7 +411,6 @@ void SystemController::update()
 	_alertManager.process();
 	processAlerts();
 
-	_powerMonitor.update();
 	_powerManager.update();
 	logBatteryStatus();
 
@@ -513,9 +512,20 @@ void SystemController::logBatteryStatus()
 	if (pState == core::PowerState::LOW_POWER) stateStr = "FAIBLE";
 	else if (pState == core::PowerState::CRITICAL) stateStr = "CRITIQUE";
 
-	_logger.info(logging::TAG_POWER,
-				 "Batterie: etat=%s (alimentation stable)",
-				 stateStr);
+	float voltage = 0.0F;
+	float currentAmps = 0.0F;
+	if (_powerMonitor.readVoltage(voltage) &&
+		_powerMonitor.readCurrent(currentAmps)) {
+		_logger.info(logging::TAG_POWER,
+					 "Batterie: etat=%s tension=%.2fV courant=%.3fA niveau_estime=%.1f%%",
+					 stateStr, static_cast<double>(voltage),
+					 static_cast<double>(currentAmps),
+					 static_cast<double>(_powerMonitor.batteryPercentage()));
+	} else {
+		_logger.warn(logging::TAG_POWER,
+					 "Batterie: etat=%s mesures INA219 indisponibles",
+					 stateStr);
+	}
 }
 
 void SystemController::logFuelStatus()

@@ -34,6 +34,18 @@ void PowerMonitor::update()
 
 PowerState PowerMonitor::state() const { return _state; }
 bool PowerMonitor::shouldSleep() const { return _state == PowerState::CRITICAL; }
+bool PowerMonitor::readVoltage(float& voltage) const
+{
+	return _battery.readVoltage(voltage);
+}
+bool PowerMonitor::readCurrent(float& currentAmps) const
+{
+	return _battery.readCurrent(currentAmps);
+}
+float PowerMonitor::batteryPercentage() const
+{
+	return _battery.readPercentage();
+}
 
 }  // namespace core
 }  // namespace fortico

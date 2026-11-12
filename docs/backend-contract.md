@@ -15,7 +15,7 @@ NVS and is not the vehicle ID.
 | Device publishes | `fleet/VEH001/telemetry` | 1 | No | Aggregate telemetry |
 | Device publishes | `fleet/VEH001/gps` | 1 | No | GPS channel |
 | Device publishes | `fleet/VEH001/fuel` | 1 | No | Fuel channel |
-| Device publishes | `fleet/VEH001/battery` | 1 | No | Battery channel |
+| Device publishes | `fleet/VEH001/battery` | 1 | No | INA219 battery voltage/current |
 | Device publishes | `fleet/VEH001/button` | 1 | No | Physical button events |
 | Device publishes | `fleet/VEH001/rfid` | 1 | No | RFID event |
 | Device publishes | `fleet/VEH001/alarm` | 1 | No | Alarm |
@@ -148,8 +148,12 @@ Channel payloads are currently produced as follows:
   speed, course, satellites, `fix`, and `fixAgeMs`.
 * `fuel`: device/vehicle IDs, nullable timestamp, liters, percentage, anomaly.
   Published every 30 seconds, including while waiting for a driver badge.
-* `battery`: device/vehicle IDs, nullable timestamp, voltage, percentage, and
-  critical flag.
+* `battery`: device/vehicle IDs, nullable timestamp, voltage, signed `currentA`,
+  approximate voltage-derived percentage, and critical flag. Percentage is a
+  rough voltage estimate, not a battery state-of-charge measurement. This
+  channel is sent every 30 seconds, including while waiting for a badge. The
+  firmware expects an INA219 at I2C address `0x40` with a 0.1-ohm shunt; this
+  module is not suitable in series with starter-motor current.
 * `button`: device/vehicle IDs, nullable timestamp, button name, pressed event,
   stable reason, and pressed state. A physical SOS press is published on
   `fleet/<vehicleId>/button`.
