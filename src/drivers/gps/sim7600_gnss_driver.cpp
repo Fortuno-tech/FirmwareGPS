@@ -128,7 +128,13 @@ void Sim7600GnssDriver::reset()
 bool Sim7600GnssDriver::enableGnss()
 {
     if (!isHealthy()) return false;
-    if (isGnssEnabled()) {
+    bool enabled = false;
+    if (!queryGnssEnabled(enabled)) {
+        _logger.warn(logging::TAG_GPS,
+                     "GNSS state unknown; leaving modem GNSS state unchanged");
+        return false;
+    }
+    if (enabled) {
         _gnssEnabled = true;
         return true;
     }
@@ -136,9 +142,9 @@ bool Sim7600GnssDriver::enableGnss()
     _gnssEnabled = sendCommand("AT+CGPS=1", response, sizeof(response),
                                hardware::SIM7600_AT_TIMEOUT_LONG_MS);
 #ifdef ESP32_TARGET
-    _logger.info(logging::TAG_GPS, "GNSS %s", _gnssEnabled ? "enabled" : "disabled");
+    _logger.info(logging::TAG_GPS, "GNSS %s after disabled-state check",
+                 _gnssEnabled ? "re-enabled" : "enable failed");
 #endif
-    _healthy = _gnssEnabled;
     return _gnssEnabled;
 }
 
@@ -208,17 +214,24 @@ bool Sim7600GnssDriver::readPosition(types::GpsData& position)
     return parsed;
 }
 
-bool Sim7600GnssDriver::isGnssEnabled()
+bool Sim7600GnssDriver::queryGnssEnabled(bool& enabled)
 {
     char response[96]{};
     const bool commandOk = sendCommand("AT+CGPS?", response, sizeof(response),
                                        hardware::SIM7600_AT_TIMEOUT_LONG_MS);
-    const bool enabled = commandOk && std::strstr(response, "+CGPS: 1") != nullptr;
+    if (!commandOk) return false;
+    if (std::strstr(response, "+CGPS: 1") != nullptr) {
+        enabled = true;
+        return true;
+    }
+    if (std::strstr(response, "+CGPS: 0") != nullptr) {
+        enabled = false;
+        return true;
+    }
 #ifdef ESP32_TARGET
-    if (!commandOk) _logger.warn(logging::TAG_GPS, "AT+CGPS? failed");
-    else _logger.debug(logging::TAG_GPS, "GNSS %s", enabled ? "enabled" : "disabled");
+    _logger.warn(logging::TAG_GPS, "AT+CGPS? returned an unrecognized state");
 #endif
-    return enabled;
+    return false;
 }
 
 bool Sim7600GnssDriver::sendCommand(const char* command, char* response,

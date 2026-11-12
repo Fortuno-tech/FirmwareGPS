@@ -63,6 +63,7 @@ private:
     uint64_t _lastOutboxAttemptMs;
     uint64_t _lastTelemetryReplayMs;
     uint64_t _lastGeneralPublishAttemptMs;
+    uint64_t _lastLatestPublishAttemptMs;
     uint32_t _outboxCooperationCount;
     uint32_t _outboxPauseTotalMs;
     uint32_t _outboxPauseMaxMs;

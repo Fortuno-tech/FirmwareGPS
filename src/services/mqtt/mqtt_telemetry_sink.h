@@ -38,6 +38,14 @@ public:
                _handoff.enqueueTelemetry(topic, payload, length);
     }
 
+    bool publishLatestChannel(const char* channel, const char* payload,
+                              std::size_t length) override
+    {
+        char topic[96]{};
+        return MqttTopics::build(_vehicleId, channel, topic, sizeof(topic)) &&
+               _handoff.enqueueLatestTelemetry(topic, payload, length);
+    }
+
     const char* telemetryTopic() const { return _telemetryTopic; }
 
     bool publishRecord(middleware::MqttClient& client, uint64_t sequence,

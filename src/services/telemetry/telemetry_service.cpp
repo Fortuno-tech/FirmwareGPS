@@ -10,6 +10,11 @@
 
 namespace fortico {
 namespace services {
+namespace {
+
+constexpr uint64_t kPeriodicStateMaxSilenceMs = 300000U;
+
+}  // namespace
 
 TelemetryService::TelemetryService(managers::TelemetryManager& manager,
 								   ITelemetrySink* sink,
@@ -39,6 +44,10 @@ bool TelemetryService::start()
 	_lastSlowPublishMs = 0U;
 	_lastFuelPublishMs = 0U;
 	_lastBatteryPublishMs = 0U;
+	_fuelStateCoalescer.reset();
+	_batteryStateCoalescer.reset();
+	_fuelSuppressedCount = 0U;
+	_batterySuppressedCount = 0U;
 	_hasPendingPayload = false;
 	return true;
 }
@@ -138,6 +147,36 @@ bool TelemetryService::enqueueChannel(const char* channel, const char* payload,
 	return accepted;
 }
 
+bool TelemetryService::enqueuePeriodicState(
+	const char* channel, const char* payload, std::size_t length,
+	const char* signature, TelemetryStateCoalescer& coalescer,
+	uint32_t& suppressedCount, uint64_t nowMs)
+{
+	if (!coalescer.shouldPublish(signature, nowMs,
+								 kPeriodicStateMaxSilenceMs)) {
+		++suppressedCount;
+		return true;
+	}
+	if (_sink == nullptr ||
+		!_sink->publishLatestChannel(channel, payload, length)) {
+		Serial.printf("[TELEMETRY][ERROR] latest-state mailbox rejected channel=%s\n",
+					  channel == nullptr ? "(null)" : channel);
+		return false;
+	}
+	if (suppressedCount > 0U) {
+		Serial.printf("[TELEMETRY][COALESCE] channel=%s suppressed=%lu\n",
+					  channel,
+					  static_cast<unsigned long>(suppressedCount));
+		suppressedCount = 0U;
+	}
+	if (!coalescer.recordPublished(signature, nowMs)) {
+		coalescer.reset();
+		Serial.printf("[TELEMETRY][ERROR] state signature too long for channel=%s\n",
+					  channel == nullptr ? "(null)" : channel);
+	}
+	return true;
+}
+
 bool TelemetryService::publishRfid(const char* uid, bool authorized,
 							   const drivers::RtcDateTime* eventTime)
 {
@@ -227,10 +266,30 @@ void TelemetryService::update()
 		if (_rtcDriver != nullptr &&
 			MqttContext::build(_mqttContext, *_rtcDriver)) {
 			char fuelPayload[512]{};
-			if (PayloadBuilder::fuel(_manager.packet(), _mqttContext,
-									 fuelPayload, sizeof(fuelPayload))) {
-				enqueueChannel("fuel", fuelPayload,
-							   std::strlen(fuelPayload), false);
+			char fuelState[TelemetryStateCoalescer::kSignatureCapacity]{};
+			const auto& fuel = _manager.packet().fuel;
+			const int stateLength = std::snprintf(
+				fuelState, sizeof(fuelState), "%.2f|%.2f|%u",
+				static_cast<double>(fuel.liters),
+				static_cast<double>(fuel.percentage),
+				fuel.anomalyDetected ? 1U : 0U);
+			if (stateLength < 0 ||
+				static_cast<std::size_t>(stateLength) >= sizeof(fuelState)) {
+				Serial.println("[TELEMETRY][ERROR] unable to format fuel state signature");
+				_fuelStateCoalescer.reset();
+				_fuelSuppressedCount = 0U;
+				if (PayloadBuilder::fuel(_manager.packet(), _mqttContext,
+										 fuelPayload, sizeof(fuelPayload))) {
+					enqueueChannel("fuel", fuelPayload,
+								   std::strlen(fuelPayload), false);
+				}
+			} else if (PayloadBuilder::fuel(
+						   _manager.packet(), _mqttContext,
+						   fuelPayload, sizeof(fuelPayload))) {
+				enqueuePeriodicState("fuel", fuelPayload,
+									 std::strlen(fuelPayload), fuelState,
+									 _fuelStateCoalescer,
+									 _fuelSuppressedCount, nowMs);
 			}
 		}
 	}
@@ -239,10 +298,32 @@ void TelemetryService::update()
 		if (_rtcDriver != nullptr &&
 			MqttContext::build(_mqttContext, *_rtcDriver)) {
 			char batteryPayload[512]{};
-			if (PayloadBuilder::battery(_manager.packet(), _mqttContext,
-										batteryPayload, sizeof(batteryPayload))) {
-				enqueueChannel("battery", batteryPayload,
-							   std::strlen(batteryPayload), false);
+			char batteryState[TelemetryStateCoalescer::kSignatureCapacity]{};
+			const auto& battery = _manager.packet().battery;
+			const int stateLength = std::snprintf(
+				batteryState, sizeof(batteryState), "%.2f|%.3f|%.2f|%u",
+				static_cast<double>(battery.voltage),
+				static_cast<double>(battery.currentAmps),
+				static_cast<double>(battery.percentage),
+				battery.isCritical ? 1U : 0U);
+			if (stateLength < 0 ||
+				static_cast<std::size_t>(stateLength) >= sizeof(batteryState)) {
+				Serial.println("[TELEMETRY][ERROR] unable to format battery state signature");
+				_batteryStateCoalescer.reset();
+				_batterySuppressedCount = 0U;
+				if (PayloadBuilder::battery(
+						_manager.packet(), _mqttContext,
+						batteryPayload, sizeof(batteryPayload))) {
+					enqueueChannel("battery", batteryPayload,
+								   std::strlen(batteryPayload), false);
+				}
+			} else if (PayloadBuilder::battery(
+						   _manager.packet(), _mqttContext,
+						   batteryPayload, sizeof(batteryPayload))) {
+				enqueuePeriodicState("battery", batteryPayload,
+									 std::strlen(batteryPayload), batteryState,
+									 _batteryStateCoalescer,
+									 _batterySuppressedCount, nowMs);
 			}
 		}
 	}

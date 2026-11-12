@@ -42,9 +42,10 @@ constexpr uint8_t I2C_MAX_CONSECUTIVE_FAILURES = 5;
 
 constexpr std::uint8_t DRIVER_MAX_CONSECUTIVE_FAILURES = 5U;
 constexpr uint32_t SPI_FREQUENCY_HZ = 4000000;
-/// Premier palier de qualification SD; le bus SPI générique reste à 4 MHz.
-constexpr uint32_t SD_SPI_FREQUENCY_HZ = 8000000U;
-constexpr uint32_t SD_HEALTH_POLL_MUTEX_TIMEOUT_MS = 1U;
+/// Palier expérimental de qualification SD; le bus SPI générique reste à 4 MHz.
+constexpr uint32_t SD_SPI_FREQUENCY_HZ = 12000000U;
+/// Zero means the health poll never waits for the SD mutex; a busy poll is deferred.
+constexpr uint32_t SD_HEALTH_POLL_MUTEX_WAIT_MS = 0U;
 
 // ============================================================================
 // 3. Liaison UART - Modem SIM7600E-L1C
@@ -67,6 +68,7 @@ constexpr uint32_t SIM7600_UART_MUTEX_TIMEOUT_MS = 50;
 constexpr uint32_t SIM7600_GNSS_MUTEX_TIMEOUT_MS = 750;
 constexpr uint32_t SIM7600_IDLE_CALLBACK_INTERVAL_MS = 500;
 constexpr uint32_t GNSS_POLL_INTERVAL_MS = 10000;
+constexpr uint32_t GNSS_STATE_CHECK_INTERVAL_MS = 60000;
 constexpr uint32_t GPS_LAST_FIX_MAX_AGE_MS = 25000;
 constexpr uint8_t GPS_MIN_SATELLITES_FOR_FIX = 4;
 

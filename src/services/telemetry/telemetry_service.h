@@ -5,6 +5,7 @@
 
 #include "interfaces/iservice.h"
 #include "services/telemetry/itelemetry_sink.h"
+#include "services/telemetry/telemetry_state_coalescer.h"
 #include "managers/telemetry_manager/telemetry_manager.h"
 #include "services/mqtt/mqtt_context.h"
 #include "services/gps/gps_service.h"
@@ -53,6 +54,11 @@ public:
 private:
 	bool enqueueChannel(const char* channel, const char* payload,
 						std::size_t length, bool highPriority);
+	bool enqueuePeriodicState(const char* channel, const char* payload,
+							  std::size_t length, const char* signature,
+							  TelemetryStateCoalescer& coalescer,
+							  uint32_t& suppressedCount,
+							  uint64_t nowMs);
 
 	managers::TelemetryManager& _manager;
 	ITelemetrySink* _sink;
@@ -70,6 +76,10 @@ private:
 	uint64_t _lastSlowPublishMs;
 	uint64_t _lastFuelPublishMs;
 	uint64_t _lastBatteryPublishMs;
+	TelemetryStateCoalescer _fuelStateCoalescer;
+	TelemetryStateCoalescer _batteryStateCoalescer;
+	uint32_t _fuelSuppressedCount = 0U;
+	uint32_t _batterySuppressedCount = 0U;
 	bool _activeTracking;
 };
 

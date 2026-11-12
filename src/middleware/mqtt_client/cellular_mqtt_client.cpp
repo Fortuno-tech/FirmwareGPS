@@ -344,6 +344,7 @@ bool CellularMqttClient::publish(const char* topic, const void* payload,
     if (!_modem.beginMqttInput(command, response, sizeof(response), 2000U)) {
         _logger.error(logging::TAG_MQTT,
                       "[MQTT][ERROR] publish failed step=CMQTTTOPIC response=%s", response);
+        invalidateConnection("CMQTTTOPIC");
         return false;
     }
     _logger.info(logging::TAG_MQTT, "[MQTT][AT] CMQTTTOPIC END result=true response=%s", response);
@@ -353,6 +354,7 @@ bool CellularMqttClient::publish(const char* topic, const void* payload,
                          topicLength, response, sizeof(response), 2000U)) {
         _logger.error(logging::TAG_MQTT,
                       "[MQTT][ERROR] publish failed step=TOPIC_WRITE response=%s", response);
+        invalidateConnection("TOPIC_WRITE");
         return false;
     }
     _logger.info(logging::TAG_MQTT, "[MQTT][AT] TOPIC WRITE END result=true response=%s", response);
@@ -363,6 +365,7 @@ bool CellularMqttClient::publish(const char* topic, const void* payload,
     if (!_modem.beginMqttInput(command, response, sizeof(response), 2000U)) {
         _logger.error(logging::TAG_MQTT,
                       "[MQTT][ERROR] publish failed step=CMQTTPAYLOAD response=%s", response);
+        invalidateConnection("CMQTTPAYLOAD");
         return false;
     }
     _logger.info(logging::TAG_MQTT, "[MQTT][AT] CMQTTPAYLOAD PROMPT received response=%s", response);
@@ -371,6 +374,7 @@ bool CellularMqttClient::publish(const char* topic, const void* payload,
         _logger.error(logging::TAG_MQTT,
                       "[MQTT][ERROR] publish failed step=PAYLOAD_WRITE length=%u response=%s",
                       static_cast<unsigned int>(length), response);
+        invalidateConnection("PAYLOAD_WRITE");
         return false;
     }
     _logger.info(logging::TAG_MQTT, "[MQTT][AT] PAYLOAD WRITE END result=true response=%s", response);
@@ -388,7 +392,10 @@ bool CellularMqttClient::publish(const char* topic, const void* payload,
     _logger.info(logging::TAG_MQTT, "[PERF][MQTT_MODEM] publish END duration=%llu result=%s",
                  static_cast<unsigned long long>(utils::Timer::millis() - publishStartMs),
                  published ? "true" : "false");
-    if (!published) logMqttFailure("CMQTTPUB", response, "+CMQTTPUB:");
+    if (!published) {
+        logMqttFailure("CMQTTPUB", response, "+CMQTTPUB:");
+        invalidateConnection("CMQTTPUB");
+    }
     return published;
 }
 
@@ -410,6 +417,15 @@ void CellularMqttClient::disconnect()
 bool CellularMqttClient::connected() const
 {
     return _connected.load(std::memory_order_acquire);
+}
+
+void CellularMqttClient::invalidateConnection(const char* step)
+{
+    _connected.store(false, std::memory_order_release);
+    _subscribed = false;
+    _logger.warn(logging::TAG_MQTT,
+                 "[MQTT][STATE] session invalidated after publish step=%s; reconnect scheduled",
+                 step != nullptr ? step : "unknown");
 }
 
 void CellularMqttClient::logMqttFailure(const char* step, const char* response,

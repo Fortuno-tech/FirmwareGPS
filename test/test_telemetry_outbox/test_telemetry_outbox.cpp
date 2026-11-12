@@ -162,8 +162,21 @@ public:
         return true;
     }
 
+    bool enqueueLatestTelemetry(const char* topic, const void* payload,
+                                size_t length) override
+    {
+        if (topic == nullptr || payload == nullptr || length == 0U) {
+            return false;
+        }
+        latestMessages.emplace_back(
+            std::string(topic),
+            std::string(static_cast<const char*>(payload), length));
+        return true;
+    }
+
     size_t capacity;
     std::vector<std::pair<std::string, std::string>> messages;
+    std::vector<std::pair<std::string, std::string>> latestMessages;
 };
 
 struct PublishState {
@@ -672,6 +685,8 @@ void testSinkRoutesAllChannelsThroughBoundedOrderedHandoff()
     assert(sink.publishChannel("gps", payload, sizeof(payload) - 1U));
     assert(sink.publishChannel("fuel", payload, sizeof(payload) - 1U));
     assert(sink.publishChannel("battery", payload, sizeof(payload) - 1U));
+    assert(sink.publishLatestChannel("fuel", payload, sizeof(payload) - 1U));
+    assert(sink.publishLatestChannel("battery", payload, sizeof(payload) - 1U));
     assert(!sink.publishChannel("rfid", payload, sizeof(payload) - 1U, true));
     assert((handoff.messages == std::vector<std::pair<std::string, std::string>>{
         {"fleet/unit/telemetry", payload},
@@ -682,6 +697,10 @@ void testSinkRoutesAllChannelsThroughBoundedOrderedHandoff()
         {"fleet/unit/gps", payload},
         {"fleet/unit/fuel", payload},
         {"fleet/unit/battery", payload}}));
+    assert((handoff.latestMessages ==
+            std::vector<std::pair<std::string, std::string>>{
+                {"fleet/unit/fuel", payload},
+                {"fleet/unit/battery", payload}}));
 }
 
 }  // namespace

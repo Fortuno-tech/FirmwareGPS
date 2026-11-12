@@ -30,13 +30,26 @@ disponible, le comportement revient à l'écriture normale sans éviction.
 
 ## Branchement à l'application
 
-`TelemetryService` et `MqttTelemetrySink` ne font qu'une admission non bloquante
-dans une file FIFO FreeRTOS dédiée à la télémétrie (4 messages). Le topic principal
-`telemetry` et les canaux `gps`, `fuel`, `battery`, `rfid`, `engine`, `alarm` et
-`status` passent tous par cette file; la file MQTT prioritaire/non prioritaire
-des autres messages reste séparée. Si la file est pleine ou si le payload/topic
-est invalide, l'admission échoue immédiatement; les méthodes booléennes la
-remontent et `TelemetryService` le journalise.
+`TelemetryService` et `MqttTelemetrySink` admettent les messages dans une file
+FIFO FreeRTOS dédiée à la télémétrie (4 messages). Le topic principal `telemetry`
+et les canaux `gps`, `rfid`, `engine`, `alarm` et `status` passent par cette file;
+la file MQTT prioritaire/non prioritaire des autres messages reste séparée.
+L'admission échoue immédiatement si la file est pleine ou si le payload/topic
+est invalide; `TelemetryService` journalise l'échec.
+
+Les états périodiques `fuel` et `battery` utilisent à la place un mailbox RAM
+« dernière valeur » avec un emplacement par topic. Une nouvelle mesure remplace
+celle encore en attente, au lieu d'ajouter un ancien état à l'Outbox SD. Quand le
+modem est connecté, `MqttPublishTask` publie directement la valeur du mailbox;
+un échec conserve la valeur pour réessai. Après succès, elle n'est acquittée que
+si aucune mesure plus récente ne l'a remplacée pendant la publication. Ce flux
+n'effectue donc pas d'écriture Outbox/SD pour chaque état fuel/battery.
+
+Ce mailbox est volatile : une coupure ou un redémarrage avant la publication
+peut perdre l'état en attente. Ces publications directes n'ont pas de `outboxSeq`
+persistant; la déduplication et la garantie de rejeu décrites ci-dessous
+s'appliquent uniquement aux messages qui passent par l'Outbox. Les événements
+irremplaçables et les autres canaux conservent leur chemin durable existant.
 
 Le `MqttPublishTask` est l'unique propriétaire de `begin`, `enqueue`, replay et
 ACK de l'outbox. Hors du cycle de contrôle/relais, il copie un message de la file

@@ -18,7 +18,7 @@ uint32_t g_sdLockOwnerDepth = 0U;
 
 void recordLockMetrics(const char* taskName, uint64_t waitUs,
                        uint64_t holdUs, bool acquired,
-                       bool recordAttempt)
+                       bool recordAttempt, bool nonBlockingAttempt = false)
 {
     portENTER_CRITICAL(&g_sdMetricsMux);
     std::size_t slot = fortico::hal::SdFilesystemLock::kMaxMetricCallers;
@@ -47,6 +47,8 @@ void recordLockMetrics(const char* taskName, uint64_t waitUs,
             metrics.totalWaitUs += waitUs;
             if (acquired) {
                 ++metrics.acquisitions;
+            } else if (nonBlockingAttempt) {
+                ++metrics.deferred;
             } else {
                 ++metrics.timeouts;
                 std::strncpy(metrics.lastTimeoutOwner, g_sdLockOwner,
@@ -91,15 +93,16 @@ SdFilesystemLock::SdFilesystemLock(uint32_t timeoutMs)
         recordLockMetrics(_taskName, 0U, 0U, false, true);
         return;
     }
+    const bool nonBlockingAttempt = timeoutMs == 0U;
     TickType_t ticks = pdMS_TO_TICKS(timeoutMs);
-    if (ticks == 0U) {
+    if (!nonBlockingAttempt && ticks == 0U) {
         ticks = 1U;
     }
     _locked = xSemaphoreTakeRecursive(g_sdFilesystemMutex, ticks) == pdTRUE;
     const uint64_t acquiredAtUs =
         static_cast<uint64_t>(esp_timer_get_time());
     recordLockMetrics(_taskName, acquiredAtUs - waitStartUs, 0U, _locked,
-                      true);
+                      true, nonBlockingAttempt);
     if (_locked) {
         _acquiredAtUs = acquiredAtUs;
     }

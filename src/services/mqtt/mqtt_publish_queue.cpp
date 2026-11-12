@@ -14,8 +14,16 @@ MqttPublishQueue::MqttPublishQueue(core::Logger& logger)
                                            sizeof(MqttPublishMessage)))
       , _telemetryQueue(xQueueCreate(TelemetryHandoffLength,
                                       sizeof(MqttPublishMessage)))
+      , _latestMutex(xSemaphoreCreateMutex())
+      , _latestMailbox{}
 #endif
 {
+#ifdef ESP32_TARGET
+    if (_latestMutex == nullptr) {
+        _logger.error(logging::TAG_MQTT,
+                      "[TELEMETRY][LATEST] mailbox mutex allocation failed");
+    }
+#endif
 }
 
 bool MqttPublishQueue::enqueue(const char* topic, const void* payload,
@@ -108,6 +116,79 @@ bool MqttPublishQueue::receiveTelemetry(MqttPublishMessage& message)
            xQueueReceive(_telemetryQueue, &message, 0U) == pdTRUE;
 #else
     (void)message;
+    return false;
+#endif
+}
+
+bool MqttPublishQueue::enqueueLatestTelemetry(const char* topic,
+                                              const void* payload,
+                                              std::size_t length)
+{
+#ifdef ESP32_TARGET
+    if (_latestMutex == nullptr ||
+        xSemaphoreTake(_latestMutex, portMAX_DELAY) != pdTRUE) {
+        _logger.error(logging::TAG_MQTT,
+                      "[TELEMETRY][LATEST] mailbox lock failed topic=%s",
+                      topic);
+        return false;
+    }
+
+    const bool stored = _latestMailbox.store(topic, payload, length);
+    (void)xSemaphoreGive(_latestMutex);
+    if (!stored) {
+        _logger.warn(logging::TAG_MQTT,
+                     "[TELEMETRY][LATEST] reject invalid or unsupported message");
+    }
+    return stored;
+#else
+    (void)topic;
+    (void)payload;
+    (void)length;
+    _logger.warn(logging::TAG_MQTT,
+                 "[TELEMETRY][LATEST] unavailable outside ESP32 target");
+    return false;
+#endif
+}
+
+bool MqttPublishQueue::peekLatestTelemetry(MqttPublishMessage& message,
+                                           uint32_t& generation)
+{
+#ifdef ESP32_TARGET
+    if (_latestMutex == nullptr ||
+        xSemaphoreTake(_latestMutex, portMAX_DELAY) != pdTRUE) {
+        _logger.error(logging::TAG_MQTT,
+                      "[TELEMETRY][LATEST] mailbox lock failed while reading");
+        return false;
+    }
+
+    const bool found = _latestMailbox.peek(message, generation);
+    (void)xSemaphoreGive(_latestMutex);
+    return found;
+#else
+    (void)message;
+    (void)generation;
+    return false;
+#endif
+}
+
+bool MqttPublishQueue::acknowledgeLatestTelemetry(const char* topic,
+                                                   uint32_t generation)
+{
+#ifdef ESP32_TARGET
+    if (_latestMutex == nullptr ||
+        xSemaphoreTake(_latestMutex, portMAX_DELAY) != pdTRUE) {
+        _logger.error(logging::TAG_MQTT,
+                      "[TELEMETRY][LATEST] mailbox lock failed while acknowledging topic=%s",
+                      topic == nullptr ? "(null)" : topic);
+        return false;
+    }
+
+    const bool acknowledged = _latestMailbox.acknowledge(topic, generation);
+    (void)xSemaphoreGive(_latestMutex);
+    return acknowledged;
+#else
+    (void)topic;
+    (void)generation;
     return false;
 #endif
 }

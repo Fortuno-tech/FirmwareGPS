@@ -139,6 +139,14 @@ key for outbox deliveries is the pair `(deviceId, outboxSeq)`, not command
 the publish call succeeds; QoS 1 may still result in broker/client redelivery,
 so consumers must deduplicate.
 
+Periodic `fuel` and `battery` state snapshots are an exception: they use a
+volatile latest-value mailbox and publish directly without `outboxSeq`. A newer
+unsent snapshot replaces the older one; a failed publish is retried in RAM, but
+a restart before delivery can lose the pending value. Consumers must not require
+`outboxSeq` on these two topics, and should treat them as replaceable state
+snapshots rather than a durable event history. MQTT QoS 1 redelivery can still
+produce duplicates, with no persistent sequence available to deduplicate them.
+
 Channel payloads are currently produced as follows:
 
 * `telemetry`: `deviceId`, `vehicleId`, nullable ISO-8601 UTC `timestamp`,

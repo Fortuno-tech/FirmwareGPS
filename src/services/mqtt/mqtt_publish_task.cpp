@@ -36,7 +36,8 @@ MqttPublishTask::MqttPublishTask(MqttPublishQueue& queue,
             _watchdog(nullptr), _pendingTelemetry{}, _hasPendingTelemetry(false),
             _pendingGeneral{}, _hasPendingGeneral(false), _outboxReady(false),
             _lastOutboxAttemptMs(0U), _lastTelemetryReplayMs(0U),
-            _lastGeneralPublishAttemptMs(0U), _outboxCooperationCount(0U),
+            _lastGeneralPublishAttemptMs(0U), _lastLatestPublishAttemptMs(0U),
+            _outboxCooperationCount(0U),
             _outboxPauseTotalMs(0U), _outboxPauseMaxMs(0U)
 #ifdef ESP32_TARGET
       , _taskHandle(nullptr), _startGate(xSemaphoreCreateBinary())
@@ -296,6 +297,41 @@ void MqttPublishTask::run()
                 _logger.error(logging::TAG_MQTT,
                               "[MQTT][ERROR] durable telemetry replay failed result=%u",
                               static_cast<unsigned int>(replayResult));
+            }
+        }
+
+        nowMs = utils::Timer::millis();
+        if (_client.connected() &&
+            nowMs - _lastLatestPublishAttemptMs >= 1000U) {
+            MqttPublishMessage latest{};
+            uint32_t generation = 0U;
+            if (_queue.peekLatestTelemetry(latest, generation)) {
+                _lastLatestPublishAttemptMs = nowMs;
+                forticoMqttPublishBreadcrumb =
+                    core::watchdog_diagnostics::MQTT_PUBLISH_GENERAL;
+                const uint64_t latestPublishStartMs = utils::Timer::millis();
+                const bool published = _client.publish(
+                    latest.topic, latest.payload, latest.length);
+                const uint64_t latestPublishDurationMs =
+                    utils::Timer::millis() - latestPublishStartMs;
+                checkpoint();
+                if (published) {
+                    if (!_queue.acknowledgeLatestTelemetry(
+                            latest.topic, generation)) {
+                        _logger.warn(logging::TAG_MQTT,
+                                     "[TELEMETRY][LATEST] newer state retained topic=%s",
+                                     latest.topic);
+                    }
+                    _logger.info(logging::TAG_MQTT,
+                                 "[TELEMETRY][LATEST] publish succeeded topic=%s duration_ms=%llu",
+                                 latest.topic,
+                                 static_cast<unsigned long long>(
+                                     latestPublishDurationMs));
+                } else {
+                    _logger.error(logging::TAG_MQTT,
+                                  "[TELEMETRY][LATEST] publish failed; latest value retained topic=%s",
+                                  latest.topic);
+                }
             }
         }
 

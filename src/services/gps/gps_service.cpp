@@ -20,7 +20,7 @@ types::GpsData invalidPosition()
 
 GpsService::GpsService(interfaces::IGpsDriver& driver)
     : _driver(driver), _data(invalidPosition()), _lastPollMs(0U),
-      _running(false)
+      _lastGnssStateCheckMs(0U), _running(false)
 {
 }
 
@@ -33,6 +33,7 @@ bool GpsService::start()
     }
     setData(invalidPosition());
     _lastPollMs = utils::Timer::millis();
+    _lastGnssStateCheckMs = _lastPollMs;
     _running.store(true, std::memory_order_release);
     return true;
 }
@@ -62,6 +63,12 @@ void GpsService::update()
         current.fixValid = false;
         current.speedKmh = constants::INVALID_SPEED;
         setData(current);
+    }
+
+    if (utils::Timer::timeout(_lastGnssStateCheckMs,
+                              hardware::GNSS_STATE_CHECK_INTERVAL_MS)) {
+        _lastGnssStateCheckMs = nowMs;
+        (void)_driver.enableGnss();
     }
 
     if (!utils::Timer::timeout(_lastPollMs, hardware::GNSS_POLL_INTERVAL_MS)) {

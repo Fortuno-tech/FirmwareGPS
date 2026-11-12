@@ -21,6 +21,14 @@ public:
         (void)highPriority;
         return false;
     }
+    virtual bool publishLatestChannel(const char* channel, const char* payload,
+                                      std::size_t length)
+    {
+        (void)channel;
+        (void)payload;
+        (void)length;
+        return false;
+    }
 };
 
 }  // namespace services

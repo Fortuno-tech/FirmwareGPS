@@ -24,6 +24,7 @@ public:
 private:
     void logMqttFailure(const char* step, const char* response,
                         const char* urcPrefix) const;
+    void invalidateConnection(const char* step);
     void releaseResources();
     void resetModemMqttStack();
     bool subscribeCommands();

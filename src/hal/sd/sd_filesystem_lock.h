@@ -24,6 +24,7 @@ public:
         uint64_t maxHoldUs = 0U;
         uint32_t acquisitions = 0U;
         uint32_t timeouts = 0U;
+        uint32_t deferred = 0U;
         char lastTimeoutOwner[kTaskNameLength]{};
         char currentOwner[kTaskNameLength]{};
         uint64_t currentOwnerHoldUs = 0U;

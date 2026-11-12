@@ -124,7 +124,7 @@ constants::ErrorCode SdDriver::poll()
     }
 
     // Acquire the shared bus only when a health check or remount is due.
-    hal::SdFilesystemLock lock(hardware::SD_HEALTH_POLL_MUTEX_TIMEOUT_MS);
+    hal::SdFilesystemLock lock(hardware::SD_HEALTH_POLL_MUTEX_WAIT_MS);
     if (!lock.locked()) {
         return _mounted ? constants::ErrorCode::OK
                         : constants::ErrorCode::SD_NOT_MOUNTED;

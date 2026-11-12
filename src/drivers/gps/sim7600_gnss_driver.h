@@ -24,7 +24,7 @@ public:
     bool readPosition(types::GpsData& position) override;
 
 private:
-    bool isGnssEnabled();
+    bool queryGnssEnabled(bool& enabled);
     bool sendCommand(const char* command, char* response,
                      std::size_t responseSize, uint32_t timeoutMs);
     bool parseCgnssInfo(const char* response, types::GpsData& position,

@@ -27,6 +27,7 @@ private:
     interfaces::IGpsDriver& _driver;
     types::GpsData _data;
     uint32_t _lastPollMs;
+    uint32_t _lastGnssStateCheckMs;
     std::atomic<bool> _running;
     mutable portMUX_TYPE _dataMux = portMUX_INITIALIZER_UNLOCKED;
 };
