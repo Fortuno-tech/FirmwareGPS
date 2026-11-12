@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "core/logger/logger.h"
 #include "interfaces/iservice.h"
 #include "services/telemetry/itelemetry_sink.h"
 #include "services/telemetry/telemetry_state_coalescer.h"
@@ -25,7 +26,8 @@ public:
 					 ITelemetrySink* sink = nullptr,
 					 const GpsService* gpsService = nullptr,
 					 const drivers::RtcDriver* rtcDriver = nullptr,
-					 ITemperatureSensor* temperatureSensor = nullptr);
+					 ITemperatureSensor* temperatureSensor = nullptr,
+					 core::Logger* logger = nullptr);
 	bool start() override;
 	void stop() override;
 	bool isRunning() const override;
@@ -62,6 +64,7 @@ private:
 
 	managers::TelemetryManager& _manager;
 	ITelemetrySink* _sink;
+	core::Logger* _logger;
 	const GpsService* _gpsService;
 	const drivers::RtcDriver* _rtcDriver;
 	ITemperatureSensor* _temperatureSensor;

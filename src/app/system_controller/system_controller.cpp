@@ -537,12 +537,12 @@ void SystemController::logFuelStatus()
 	const types::FuelLevel level = _fuelManager.getLevel();
 	float voltage = 0.0F;
 	if (level.percentage < 0.0F || !_fuelDriver.readVoltage(voltage)) {
-		_logger.warn(logging::TAG_SYSTEM_CONTROLLER,
+		_logger.warn(logging::TAG_FUEL,
 					 "sonde carburant indisponible: GPIO36, mesure invalide");
 		return;
 	}
 
-	_logger.info(logging::TAG_SYSTEM_CONTROLLER,
+	_logger.info(logging::TAG_FUEL,
 				 "carburant: GPIO36=%.3fV niveau=%.1f%% volume=%.1fL",
 				 static_cast<double>(voltage),
 				 static_cast<double>(level.percentage),
@@ -821,7 +821,7 @@ void SystemController::processEvent(const types::Event& event)
 {
 	switch (event.id) {
 		case constants::EventID::SOS_BUTTON_PRESSED:
-			_logger.warn(logging::TAG_SYSTEM_CONTROLLER,
+			_logger.warn(logging::TAG_BUTTON,
 						 "EVENEMENT : Bouton SOS presse -> Passage a SOS_STATE 🆘");
 			transitionTo(types::SystemState::SOS_STATE);
 			_relayManager.submit({types::RelayCmd::CUT, types::RelaySource::BUTTON_SOS, event.timestamp});

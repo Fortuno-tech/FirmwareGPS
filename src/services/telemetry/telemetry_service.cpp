@@ -4,6 +4,7 @@
 #include <cstring>
 #include <cstdio>
 
+#include "config/logging_config.h"
 #include "services/mqtt/payload_builder.h"
 #include "services/mqtt/mqtt_timestamp.h"
 #include "utils/timer_utils.h"
@@ -20,8 +21,9 @@ TelemetryService::TelemetryService(managers::TelemetryManager& manager,
 								   ITelemetrySink* sink,
 								   const GpsService* gpsService,
 								   const drivers::RtcDriver* rtcDriver,
-								   ITemperatureSensor* temperatureSensor)
-	: _manager(manager), _sink(sink), _gpsService(gpsService),
+								   ITemperatureSensor* temperatureSensor,
+								   core::Logger* logger)
+	: _manager(manager), _sink(sink), _logger(logger), _gpsService(gpsService),
 	  _rtcDriver(rtcDriver), _temperatureSensor(temperatureSensor),
 	  _mqttContext{}, _payload{}, _pendingPayload{},
 	  _running(false), _hasPendingPayload(false),
@@ -173,6 +175,11 @@ bool TelemetryService::enqueuePeriodicState(
 		coalescer.reset();
 		Serial.printf("[TELEMETRY][ERROR] state signature too long for channel=%s\n",
 					  channel == nullptr ? "(null)" : channel);
+		return true;
+	}
+	if (_logger != nullptr) {
+		_logger->info(logging::TAG_TELEMETRY,
+					  "snapshot queued channel=%s state=%s", channel, signature);
 	}
 	return true;
 }

@@ -9,7 +9,7 @@
 namespace fortico {
 namespace services {
 
-/// Persiste les lignes du Logger dans un fichier texte à la racine de la SD.
+/// Persiste les lignes du Logger dans des fichiers texte classés par tag.
 class SdLogSink final : public core::ILogSink {
 public:
     explicit SdLogSink(interfaces::ISdDriver& driver) : _driver(driver) {}

@@ -39,6 +39,17 @@ bornées dans les chemins documentés dans
 [connectivity-task-isolation.md](./connectivity-task-isolation.md).
 Cette propriété logicielle ne constitue pas une validation HIL.
 
+Les journaux texte du Logger sont persistés sur la SD sous `/fortico/` et
+classés selon leur tag (`mqtt/`, `gps/`, `network/`, `rfid/`, `security/`,
+`storage/`, `telemetry/`, `fuel/`, `battery/`, `button/`, `led/` ou `system/`).
+Chaque sous-dossier texte est créé à la première ligne de son domaine.
+Les instantanés fuel/batterie sont ajoutés à `telemetry/telemetry.log` lorsqu'un
+état change ou après cinq minutes sans changement; la mesure continue d'être
+coalescée pour limiter les écritures. Les changements de motif LED et les
+pressions SOS ont leurs fichiers dédiés. Les lignes non reconnues vont dans
+`system/`; les lignes mal formées vont dans `log/fortico.log`. Les
+enregistrements JSONL structurés et audits restent dans `log/fortico.jsonl`.
+
 ## Modules prévus mais absents ou différés
 
 - `gps_driver.*` était un stub vide remplacé par `Sim7600GnssDriver`; les deux

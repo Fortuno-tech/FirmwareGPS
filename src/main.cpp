@@ -125,7 +125,7 @@ fortico::services::MqttCommandSecurity g_mqttCommandSecurity(
 fortico::app::ConnectivityTask g_connectivityTask(
     g_sim7600PowerDriver, g_sim7600, g_sim7600Service, g_gpsService,
     g_securityService, g_rtcDriver, g_mqttClient, g_logger);
-fortico::managers::AlertManager g_alertManager(g_button, g_buzzer, g_led);
+fortico::managers::AlertManager g_alertManager(g_button, g_buzzer, g_led, &g_logger);
 fortico::services::RfidService g_rfidService(
     g_rfidDriver, g_authenticationService, g_eventBus, g_logger);
 fortico::interfaces::IDriver* g_diagnosticDrivers[] = {
@@ -140,7 +140,7 @@ fortico::services::MqttTelemetrySink g_telemetrySink(
      g_mqttPublishQueue, fortico::services::MqttIdentity::VehicleId);
 fortico::services::TelemetryService g_telemetryService(
      g_telemetryManager, &g_telemetrySink, &g_gpsService, &g_rtcDriver,
-     &g_temperatureSensor);
+     &g_temperatureSensor, &g_logger);
 fortico::services::MqttCommandHandler g_mqttCommandHandler(
     g_mqttPublishQueue, g_relayManager, g_telemetryService, g_gpsService,
     g_sim7600Service, g_sdDriver, g_mqttClient, g_rtcDriver,

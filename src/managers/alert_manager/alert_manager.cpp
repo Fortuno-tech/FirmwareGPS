@@ -1,5 +1,6 @@
 #include "managers/alert_manager/alert_manager.hpp"
 
+#include "config/logging_config.h"
 #include "utils/timer_utils.h"
 
 namespace fortico {
@@ -7,8 +8,9 @@ namespace managers {
 
 AlertManager::AlertManager(drivers::ButtonDriver& button,
 						   drivers::BuzzerDriver& buzzer,
-						   drivers::LedDriver& led)
-	: _button(button), _buzzer(buzzer), _led(led), _initialized(false),
+						   drivers::LedDriver& led, core::Logger* logger)
+	: _button(button), _buzzer(buzzer), _led(led), _logger(logger),
+	  _initialized(false),
 	  _alertActive(false), _eventPending(false), _sosButtonPressPending(false),
 	  _sosButtonPressTimestamp(0U), _pendingEvent{}, _pending{},
 	  _pattern(AlertPattern::OFF), _patternTimerMs(0U), _alarmStartTimeMs(0U),
@@ -139,7 +141,7 @@ void AlertManager::reset()
 	_sosButtonPressTimestamp = 0U;
 	_pendingEvent = {};
 	_pending = {};
-	_pattern = AlertPattern::OFF;
+	setPattern(AlertPattern::OFF);
 	_buzzer.off();
 	_led.off();
 }
@@ -194,17 +196,31 @@ void AlertManager::clear()
 	_sosButtonPressPending = false;
 	_sosButtonPressTimestamp = 0U;
 	_pending = {};
-	_pattern = AlertPattern::OFF;
+	setPattern(AlertPattern::OFF);
 	_buzzer.off();
 	_led.off();
 }
 
 void AlertManager::setPattern(AlertPattern pattern)
 {
+	const bool patternChanged = _pattern != pattern;
 	_pattern = pattern;
 	_patternTimerMs = utils::Timer::millis();
 	if (_pattern == AlertPattern::ALARM_FAST) {
 		_alarmStartTimeMs = utils::Timer::millis();
+	}
+	if (patternChanged && _logger != nullptr) {
+		const char* name = "unknown";
+		switch (_pattern) {
+			case AlertPattern::OFF: name = "off"; break;
+			case AlertPattern::HALT: name = "halt"; break;
+			case AlertPattern::ERROR: name = "error"; break;
+			case AlertPattern::WAIT_BADGE: name = "wait_badge"; break;
+			case AlertPattern::ALARM_FAST: name = "alarm_fast"; break;
+			case AlertPattern::SOS: name = "sos"; break;
+			case AlertPattern::TRACKING_OK: name = "tracking_ok"; break;
+		}
+		_logger->info(logging::TAG_LED, "indicator pattern=%s", name);
 	}
 }
 

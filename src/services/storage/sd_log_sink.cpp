@@ -20,8 +20,11 @@ void SdLogSink::write(const char* line)
         length + 1U > logging::LOG_LINE_MAX_LENGTH + 32U) return;
     forticoLoggerBreadcrumb =
         core::watchdog_diagnostics::LOGGER_SD_WRITE;
+    const storage::TextLogDestination destination =
+        storage::textLogDestinationForLine(line);
     if (!_directoriesReady) {
-        _directoriesReady = storage::ensureLogDirectories(_driver);
+        _directoriesReady =
+            storage::ensureTextLogDirectory(_driver, destination);
         if (!_directoriesReady) {
 #ifdef ESP32_TARGET
             const uint32_t nowMs = millis();
@@ -40,13 +43,14 @@ void SdLogSink::write(const char* line)
     char record[logging::LOG_LINE_MAX_LENGTH + 32U]{};
     std::memcpy(record, line, length);
     record[length] = '\n';
-    if (!_driver.append(storage::kTextLogPath, record, length + 1U)) {
+    if (!_driver.append(destination.path, record, length + 1U)) {
         _directoriesReady = false;
 #ifdef ESP32_TARGET
         const uint32_t nowMs = millis();
         if (!_hasLoggedStorageError ||
             nowMs - _lastStorageErrorMs >= 5000U) {
-            Serial.println("[LOGGER][SD][ERROR] log append failed");
+            Serial.printf("[LOGGER][SD][ERROR] append failed path=%s\n",
+                          destination.path);
             _lastStorageErrorMs = nowMs;
             _hasLoggedStorageError = true;
         }

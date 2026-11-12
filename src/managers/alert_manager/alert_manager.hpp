@@ -5,6 +5,7 @@
 #include "interfaces/imanager.h"
 #include "interfaces/ievent_listener.h"
 #include "interfaces/isubscriber.h"
+#include "core/logger/logger.h"
 #include "types/alert_types.h"
 #include "drivers/button/button_driver.h"
 #include "drivers/buzzer/buzzer_driver.h"
@@ -27,7 +28,7 @@ class AlertManager : public interfaces::IManager,
 					  public interfaces::IEventListener {
 public:
 	AlertManager(drivers::ButtonDriver& button, drivers::BuzzerDriver& buzzer,
-				 drivers::LedDriver& led);
+				 drivers::LedDriver& led, core::Logger* logger = nullptr);
 
 	void init() override;
 	void update() override;
@@ -53,6 +54,7 @@ private:
 	drivers::ButtonDriver& _button;
 	drivers::BuzzerDriver& _buzzer;
 	drivers::LedDriver& _led;
+	core::Logger* _logger;
 	bool _initialized;
 	bool _alertActive;
 	bool _eventPending;
