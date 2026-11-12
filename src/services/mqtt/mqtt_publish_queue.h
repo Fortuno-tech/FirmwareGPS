@@ -36,6 +36,7 @@ public:
     bool peekLatestTelemetry(MqttPublishMessage& message,
                              uint32_t& generation);
     bool acknowledgeLatestTelemetry(const char* topic, uint32_t generation);
+    bool hasLatestTelemetry(const char* channel);
 
 private:
     struct LatestTelemetrySlot {

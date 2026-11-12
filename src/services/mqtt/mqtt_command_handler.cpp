@@ -281,7 +281,7 @@ void MqttCommandHandler::handle(const drivers::MqttIncomingMessage& message)
     const bool activeAuthentication =
         _authenticationService->decision().state == types::AuthState::AUTHENTICATED;
     const char* rejectionReason = "DEVICE_ID_UNAVAILABLE";
-    bool authenticated = _securityService->loadDeviceId(deviceId, sizeof(deviceId));
+    bool authenticated = MqttIdentity::deviceId(deviceId, sizeof(deviceId));
     if (authenticated) {
         authenticated = _commandSecurity->authorize(
             request, deviceId, reliableClock, nowTimestamp,

@@ -38,6 +38,7 @@ public:
 	bool isActiveTracking() const;
 	void setPublishInterval(uint32_t intervalMs);
 	bool forcePublish();
+	bool publishBatterySnapshot();
 
 	void setRelay(types::RelayState relay);
 	void setAuthentication(types::AuthenticationResult result);
@@ -60,7 +61,8 @@ private:
 							  std::size_t length, const char* signature,
 							  TelemetryStateCoalescer& coalescer,
 							  uint32_t& suppressedCount,
-							  uint64_t nowMs);
+							  uint64_t nowMs,
+							  uint64_t maxSilenceMs);
 
 	managers::TelemetryManager& _manager;
 	ITelemetrySink* _sink;

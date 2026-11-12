@@ -28,6 +28,7 @@ private:
 	interfaces::IPublisher* _publisher;
 	types::TelemetryPacket _packet;
 	bool _initialized;
+	bool _batteryEnabled;
 };
 
 }  // namespace managers

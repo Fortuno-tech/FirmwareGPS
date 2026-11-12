@@ -1,6 +1,6 @@
 #include "drivers/battery/battery_driver.h"
 
-#include "config/hardware_config.h"
+#include "config/battery_config.h"
 
 #ifdef ESP32_TARGET
 #include <Arduino.h>
@@ -11,11 +11,9 @@ namespace drivers {
 namespace {
 constexpr uint8_t kIna219Address = 0x40U;
 constexpr uint8_t kConfigurationRegister = 0x00U;
-constexpr uint8_t kShuntVoltageRegister = 0x01U;
 constexpr uint8_t kBusVoltageRegister = 0x02U;
 constexpr uint16_t kIna219Configuration = 0x399FU;
 constexpr float kBusVoltageLsbVolts = 0.004F;
-constexpr float kShuntVoltageLsbVolts = 0.00001F;
 constexpr uint32_t kIna219TransactionTimeoutMs = 20U;
 constexpr uint32_t kIna219ConversionReadyMask = 0x0002U;
 constexpr uint32_t kIna219MathOverflowMask = 0x0001U;
@@ -50,9 +48,7 @@ constants::ErrorCode BatteryDriver::poll()
 	if (!_active) return constants::ErrorCode::OK;
 
 	uint16_t busRegister = 0U;
-	uint16_t shuntRegister = 0U;
 	if (!readRegister(kBusVoltageRegister, busRegister) ||
-		!readRegister(kShuntVoltageRegister, shuntRegister) ||
 		(busRegister & kIna219ConversionReadyMask) == 0U ||
 		(busRegister & kIna219MathOverflowMask) != 0U) {
 		_healthy = false;
@@ -60,16 +56,15 @@ constants::ErrorCode BatteryDriver::poll()
 	}
 
 	const uint16_t busMillivolts = static_cast<uint16_t>(busRegister >> 3U);
-	const int16_t shuntCounts = static_cast<int16_t>(shuntRegister);
-	const float shuntVoltage =
-		static_cast<float>(shuntCounts) * kShuntVoltageLsbVolts;
-	_voltage = static_cast<float>(busMillivolts) * kBusVoltageLsbVolts +
-			   shuntVoltage;
+	_voltage = static_cast<float>(busMillivolts) * kBusVoltageLsbVolts;
 
-	_percentage = (_voltage - 10.5F) * (100.0F / (12.6F - 10.5F));
+	_percentage = (_voltage - hardware::BATTERY_3S_EMPTY_ESTIMATE_VOLTAGE) *
+		(100.0F / (hardware::BATTERY_3S_FULL_VOLTAGE -
+				   hardware::BATTERY_3S_EMPTY_ESTIMATE_VOLTAGE));
 	if (_percentage < 0.0F) _percentage = 0.0F;
 	if (_percentage > 100.0F) _percentage = 100.0F;
-	_healthy = _voltage > 0.1F && _voltage < 26.0F;
+	_healthy = _voltage >= hardware::BATTERY_3S_MIN_VALID_VOLTAGE &&
+			   _voltage <= hardware::BATTERY_3S_MAX_VALID_VOLTAGE;
 	return _healthy ? constants::ErrorCode::OK
 					: constants::ErrorCode::BATTERY_SENSOR_FAILURE;
 }
@@ -92,7 +87,8 @@ bool BatteryDriver::readVoltage(float& voltage) const
 float BatteryDriver::readPercentage() const { return _percentage; }
 bool BatteryDriver::isCritical() const
 {
-	return _initialized && _voltage < hardware::BATTERY_CRITICAL_VOLTAGE;
+	return _initialized &&
+		   _voltage < hardware::BATTERY_3S_CRITICAL_VOLTAGE;
 }
 
 bool BatteryDriver::readRegister(uint8_t reg, uint16_t& value)

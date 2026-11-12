@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "config/security_config.h"
+#include "services/mqtt/mqtt_identity.h"
 
 #ifdef ESP32_TARGET
 #include <esp_system.h>
@@ -72,8 +73,9 @@ bool SecurityService::provision(const uint8_t* key, std::size_t keyLength,
     const types::MqttCredentials& credentials, const char* deviceId,
     const char* vehicleId)
 {
-    if (key == nullptr || keyLength != KeySize || deviceId == nullptr ||
-        vehicleId == nullptr || deviceId[0] == '\0' || vehicleId[0] == '\0' ||
+    if (key == nullptr || keyLength != KeySize ||
+        !MqttIdentity::isValidDeviceId(deviceId) ||
+        !MqttIdentity::isValidVehicleId(vehicleId) ||
         credentials.clientId[0] == '\0' ||
         credentials.username[0] == '\0' || credentials.password[0] == '\0') {
         return false;
@@ -232,7 +234,7 @@ bool SecurityService::loadMqttCredentials(types::MqttCredentials& credentials) c
 
 bool SecurityService::storeDeviceId(const char* deviceId)
 {
-    if (!isRunning() || deviceId == nullptr) return false;
+    if (!isRunning() || !MqttIdentity::isValidDeviceId(deviceId)) return false;
     if (!_nvsDriver.open(security::NVS_NAMESPACE, false)) return false;
     const bool stored = _nvsDriver.putString(security::NVS_KEY_DEVICE_ID,
                                              deviceId);
@@ -252,7 +254,7 @@ bool SecurityService::loadDeviceId(char* deviceId, std::size_t size) const
 
 bool SecurityService::storeVehicleId(const char* vehicleId)
 {
-    if (!isRunning() || vehicleId == nullptr || vehicleId[0] == '\0') return false;
+    if (!isRunning() || !MqttIdentity::isValidVehicleId(vehicleId)) return false;
     if (!_nvsDriver.open(security::NVS_NAMESPACE, false)) return false;
     const bool stored = _nvsDriver.putString(security::NVS_KEY_VEHICLE_ID,
                                              vehicleId);

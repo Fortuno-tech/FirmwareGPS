@@ -55,10 +55,17 @@ constexpr bool FEATURE_JWT_DEVICE_AUTH_ENABLED = false;
 /// Active DiagnosticsManager/Service (runChecks périodiques)
 constexpr bool FEATURE_DIAGNOSTICS_ENABLED = true;
 
-/// Active PowerManager (gestion de modes d'alimentation) — [ASSUMPTION]
-/// désactivé par défaut tant que les modes réels (SLEEP notamment) ne sont
-/// pas spécifiés fonctionnellement
+/// Active la mesure de batterie INA219. Laisser désactivé jusqu'au câblage et
+/// à la validation du pack Li-Po 3S.
+constexpr bool FEATURE_BATTERY_MONITORING_ENABLED = false;
+
+/// Active les actions de gestion d'alimentation (notamment SLEEP).
+/// À garder désactivé tant qu'une stratégie matérielle de mise en veille n'est
+/// pas validée.
 constexpr bool FEATURE_POWER_MANAGER_ENABLED = false;
+static_assert(!FEATURE_POWER_MANAGER_ENABLED ||
+                  FEATURE_BATTERY_MONITORING_ENABLED,
+              "Power management requires battery monitoring");
 
 /// OTA désactivée en production tant que son chemin complet n'est pas livré.
 constexpr bool FEATURE_OTA_ENABLED = ota::ENABLED_IN_PRODUCTION;

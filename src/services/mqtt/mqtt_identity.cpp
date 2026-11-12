@@ -4,20 +4,34 @@
 #include <cstdio>
 
 #include "config/project_config.h"
+#include <esp_mac.h>
 
 namespace fortico {
 namespace services {
 
 bool MqttIdentity::deviceId(char* output, std::size_t outputSize)
 {
-    if (output == nullptr || outputSize < 10U) return false;
-    const uint64_t mac = ESP.getEfuseMac();
-    const unsigned int suffix = static_cast<unsigned int>(mac & 0xFFFULL);
-    const int written = std::snprintf(output, outputSize, "EV_DS6_%03X", suffix);
-    return written > 0 && static_cast<std::size_t>(written) < outputSize;
+    if (output == nullptr || outputSize == 0U) return false;
+    DeviceIdStorage& storage = deviceIdStorage();
+    if (storage.configured) {
+        const std::size_t length = std::strlen(storage.value);
+        if (length + 1U > outputSize) return false;
+        std::memcpy(output, storage.value, length + 1U);
+        return true;
+    }
+    return factoryDeviceId(output, outputSize);
 }
 
-const char* MqttIdentity::vehicleId() { return VehicleId; }
+bool MqttIdentity::factoryDeviceId(char* output, std::size_t outputSize)
+{
+    if (output == nullptr || outputSize < 19U) return false;
+    uint8_t mac[6]{};
+    if (esp_read_mac(mac, ESP_MAC_WIFI_STA) != ESP_OK) return false;
+    const int written = std::snprintf(
+        output, outputSize, "ESP32_%02X%02X%02X%02X%02X%02X",
+        mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    return written > 0 && static_cast<std::size_t>(written) < outputSize;
+}
 
 const char* MqttIdentity::firmwareVersion()
 {

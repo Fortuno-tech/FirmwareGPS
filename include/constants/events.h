@@ -53,6 +53,7 @@ enum class EventID : uint32_t {
     SOS_BUTTON_PRESSED,
     FUEL_ANOMALY,
     BATTERY_LOW,
+    BATTERY_NORMAL,
     DIAGNOSTIC_WARNING,
 
     // OTA (Document 05 §7)

@@ -1,5 +1,6 @@
 #include "app/system_controller/system_controller.hpp"
 #include "app/system_controller/remote_relay_policy.hpp"
+#include "config/project_config.h"
 #include "config/safety_config.h"
 
 #include <Arduino.h>
@@ -28,7 +29,8 @@ SystemController::SystemController(
 	drivers::FuelDriver& fuelDriver, managers::FuelManager& fuelManager,
 	drivers::RtcDriver& rtcDriver, drivers::SdDriver& sdDriver,
 	middleware::CellularMqttClient& mqttClient,
-	ConnectivityTask& connectivityTask)
+	ConnectivityTask& connectivityTask,
+	services::MqttPublishTask& mqttPublishTask)
 	: _eventBus(eventBus), _alertManager(alertManager),
 	  _authenticationService(authenticationService), _rfidService(rfidService),
 	  _sim7600PowerDriver(sim7600PowerDriver), _sim7600Service(sim7600Service),
@@ -42,6 +44,7 @@ SystemController::SystemController(
 	  _relayManager(relayManager), _fuelDriver(fuelDriver),
 	  _fuelManager(fuelManager), _rtcDriver(rtcDriver), _sdDriver(sdDriver),
 	  _mqttClient(mqttClient), _connectivityTask(connectivityTask),
+	  _mqttPublishTask(mqttPublishTask),
 	  _remoteRelayCommandMailbox(RemoteRelayCommandMailbox::instance()),
 	  _systemEventMailbox(SystemEventMailbox::instance()),
 	  _initialized(false), _running(false), _bootStage(BootStage::Idle),
@@ -77,13 +80,14 @@ bool SystemController::init()
 		return failBoot("initialisation EventBus impossible",
 						constants::ErrorCode::UNKNOWN);
 	}
-	if (!_powerMonitor.init()) {
+	if (project::FEATURE_BATTERY_MONITORING_ENABLED &&
+		!_powerMonitor.init()) {
 		_alertManager.setPattern(managers::AlertPattern::ERROR);
 		transitionTo(types::SystemState::ERROR);
 		return failBoot("initialisation mesure batterie impossible",
 						constants::ErrorCode::BATTERY_SENSOR_FAILURE);
 	}
-	_powerManager.init();
+	if (project::FEATURE_POWER_MANAGER_ENABLED) _powerManager.init();
 	_otaManager.init();
 	_relayManager.init();
 	_alertManager.init();
@@ -134,6 +138,7 @@ bool SystemController::init()
 	_eventBus.subscribe(constants::EventID::NETWORK_LOST, this);
 	_eventBus.subscribe(constants::EventID::NETWORK_CONNECTED, this);
 	_eventBus.subscribe(constants::EventID::BATTERY_LOW, this);
+	_eventBus.subscribe(constants::EventID::BATTERY_NORMAL, this);
 	_eventBus.subscribe(constants::EventID::FUEL_ANOMALY, this);
 	_eventBus.subscribe(constants::EventID::BADGE_REMOVED, this);
 
@@ -389,7 +394,8 @@ void SystemController::update()
 	}
 	const uint64_t statusNowMs = utils::Timer::millis();
 	const bool mqttConnected = _connectivityTask.mqttConnected();
-	if (mqttConnected && !_lastMqttConnected) {
+	if (mqttConnected && !_lastMqttConnected &&
+		_powerMonitor.state() != core::PowerState::CRITICAL) {
 		_telemetryService.forcePublish();
 	}
 	_lastMqttConnected = mqttConnected;
@@ -411,7 +417,8 @@ void SystemController::update()
 	_alertManager.process();
 	processAlerts();
 
-	_powerManager.update();
+	_powerMonitor.update();
+	if (project::FEATURE_POWER_MANAGER_ENABLED) _powerManager.update();
 	logBatteryStatus();
 
 	_relayManager.update();
@@ -502,6 +509,7 @@ void SystemController::processAlerts()
 
 void SystemController::logBatteryStatus()
 {
+	if (!project::FEATURE_BATTERY_MONITORING_ENABLED) return;
 	constexpr uint64_t batteryLogIntervalMs = 60000U; // toutes les 60s
 	const uint64_t nowMs = utils::Timer::millis();
 	if (nowMs - _lastBatteryLogMs < batteryLogIntervalMs) return;
@@ -511,6 +519,9 @@ void SystemController::logBatteryStatus()
 	const char* stateStr = "NORMALE";
 	if (pState == core::PowerState::LOW_POWER) stateStr = "FAIBLE";
 	else if (pState == core::PowerState::CRITICAL) stateStr = "CRITIQUE";
+	else if (pState == core::PowerState::SENSOR_FAULT) {
+		stateStr = "CAPTEUR_INDISPONIBLE";
+	}
 
 	float voltage = 0.0F;
 	if (_powerMonitor.readVoltage(voltage)) {
@@ -555,6 +566,7 @@ void SystemController::stop()
 						  utils::Timer::millis()});
 	_relayManager.process();
 	_relayDriver.cut();
+	_mqttPublishTask.stop();
 	_connectivityTask.stop();
 	_rfidService.stop();
 	_relayDriver.stop();
@@ -566,12 +578,34 @@ void SystemController::stop()
 	_telemetryService.stop();
 	_storageService.stop();
 	_securityService.stop();
+	if (_powerManager.isSleepRequested()) _powerManager.stopDrivers();
 	_running = false;
 }
 
 bool SystemController::isInitialized() const { return _initialized; }
 bool SystemController::isRunning() const { return _running; }
 core::PowerState SystemController::powerState() const { return _powerMonitor.state(); }
+bool SystemController::criticalSleepRequested() const
+{
+	return project::FEATURE_POWER_MANAGER_ENABLED &&
+		   _powerManager.isSleepRequested();
+}
+bool SystemController::canEnterCriticalSleep() const
+{
+	return _relayManager.state() != types::RelayState::ENGAGED;
+}
+bool SystemController::mqttConnected() const
+{
+	return _connectivityTask.mqttConnected();
+}
+bool SystemController::publishBatterySnapshot()
+{
+	return _telemetryService.publishBatterySnapshot();
+}
+bool SystemController::batterySnapshotPending()
+{
+	return _mqttPublishTask.hasPendingLatestChannel("battery");
+}
 bool SystemController::hasFault() const { return _errorHandler.hasError(); }
 BootStage SystemController::bootStage() const { return _bootStage; }
 
@@ -873,7 +907,12 @@ void SystemController::processEvent(const types::Event& event)
 
 		case constants::EventID::BATTERY_LOW:
 			_logger.warn(logging::TAG_SYSTEM_CONTROLLER,
-						 "EVENEMENT : Batterie < 10%% critique");
+						 "EVENEMENT : batterie Li-Po faible ou critique");
+			break;
+
+		case constants::EventID::BATTERY_NORMAL:
+			_logger.info(logging::TAG_SYSTEM_CONTROLLER,
+						 "EVENEMENT : tension batterie revenue a la normale");
 			break;
 
 		case constants::EventID::FUEL_ANOMALY:

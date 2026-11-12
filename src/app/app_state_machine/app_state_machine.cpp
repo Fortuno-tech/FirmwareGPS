@@ -1,5 +1,7 @@
 #include "app/app_state_machine/app_state_machine.hpp"
 
+#include "config/project_config.h"
+
 namespace fortico {
 namespace app {
 
@@ -38,7 +40,8 @@ void AppStateMachine::update(core::PowerState powerState, bool hasError)
 	if (!_machine.isRunning()) return;
 	if (hasError) {
 		enterError();
-	} else if (powerState == core::PowerState::CRITICAL) {
+	} else if (project::FEATURE_POWER_MANAGER_ENABLED &&
+			   powerState == core::PowerState::CRITICAL) {
 		enterSleep();
 	} else if (_machine.state() == types::SystemState::SLEEP) {
 		enterOperational();

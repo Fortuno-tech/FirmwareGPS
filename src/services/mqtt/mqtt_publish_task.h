@@ -30,6 +30,7 @@ public:
 
     bool start();
     void stop();
+    bool hasPendingLatestChannel(const char* channel);
     void setWatchdog(core::Watchdog* watchdog);
     TaskHandle_t taskHandle() const { return _taskHandle; }
 

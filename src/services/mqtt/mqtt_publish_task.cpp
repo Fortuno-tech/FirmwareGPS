@@ -95,6 +95,11 @@ void MqttPublishTask::stop()
 #endif
 }
 
+bool MqttPublishTask::hasPendingLatestChannel(const char* channel)
+{
+    return _queue.hasLatestTelemetry(channel);
+}
+
 #ifdef ESP32_TARGET
 void MqttPublishTask::taskEntry(void* context)
 {

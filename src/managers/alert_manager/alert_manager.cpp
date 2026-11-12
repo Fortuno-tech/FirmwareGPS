@@ -122,6 +122,12 @@ void AlertManager::process()
 				raise(types::AlertCode::BATTERY_LOW,
 				      types::AlertSeverity::HIGH_SEVERITY, _pendingEvent.timestamp);
 				break;
+			case constants::EventID::BATTERY_NORMAL:
+				if (_alertActive && _pending.code == types::AlertCode::BATTERY_LOW) {
+					_alertActive = false;
+					_pending = {};
+				}
+				break;
 			case constants::EventID::DIAGNOSTIC_WARNING:
 				raise(types::AlertCode::DIAGNOSTIC_WARNING,
 				      types::AlertSeverity::MEDIUM, _pendingEvent.timestamp);
@@ -161,6 +167,7 @@ void AlertManager::subscribeTo(interfaces::ISubscriber& eventBus)
 	eventBus.subscribe(constants::EventID::NETWORK_LOST, this);
 	eventBus.subscribe(constants::EventID::GPS_LOST, this);
 	eventBus.subscribe(constants::EventID::BATTERY_LOW, this);
+	eventBus.subscribe(constants::EventID::BATTERY_NORMAL, this);
 	eventBus.subscribe(constants::EventID::DIAGNOSTIC_WARNING, this);
 }
 

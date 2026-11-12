@@ -15,13 +15,17 @@ void PowerManager::update()
 	if (!_initialized) return;
 	_monitor.update();
 	_sleepRequested = _monitor.shouldSleep();
-	if (_sleepRequested) {
-		for (std::size_t i = 0U; i < _driverCount; ++i)
-			if (_drivers != nullptr && _drivers[i] != nullptr) _drivers[i]->stop();
-	}
 }
 void PowerManager::process() { update(); }
 void PowerManager::reset() { _sleepRequested = false; _monitor.init(); }
+void PowerManager::stopDrivers()
+{
+	for (std::size_t i = 0U; i < _driverCount; ++i) {
+		if (_drivers != nullptr && _drivers[i] != nullptr) {
+			_drivers[i]->stop();
+		}
+	}
+}
 core::PowerState PowerManager::state() const { return _monitor.state(); }
 bool PowerManager::isSleepRequested() const { return _sleepRequested; }
 

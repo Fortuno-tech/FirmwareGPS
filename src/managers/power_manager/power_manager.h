@@ -17,6 +17,7 @@ public:
 	void update() override;
 	void process() override;
 	void reset() override;
+	void stopDrivers();
 	core::PowerState state() const;
 	bool isSleepRequested() const;
 

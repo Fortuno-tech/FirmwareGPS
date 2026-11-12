@@ -35,6 +35,7 @@
 #include "services/sim7600/sim7600_service.h"
 #include "services/storage/storage_service.h"
 #include "services/telemetry/telemetry_service.h"
+#include "services/mqtt/mqtt_publish_task.h"
 #include "interfaces/ievent_listener.h"
 #include "types/alert_types.h"
 #include "types/system_types.h"
@@ -81,7 +82,8 @@ public:
 					 drivers::RtcDriver& rtcDriver,
 					 drivers::SdDriver& sdDriver,
 					 middleware::CellularMqttClient& mqttClient,
-					 ConnectivityTask& connectivityTask);
+					 ConnectivityTask& connectivityTask,
+					 services::MqttPublishTask& mqttPublishTask);
 
 		bool init();
 		bool start();
@@ -91,6 +93,11 @@ public:
 		bool isInitialized() const;
 		bool isRunning() const;
 		core::PowerState powerState() const;
+		bool criticalSleepRequested() const;
+		bool canEnterCriticalSleep() const;
+		bool mqttConnected() const;
+		bool publishBatterySnapshot();
+		bool batterySnapshotPending();
 		bool hasFault() const;
 		BootStage bootStage() const;
 		types::SystemState systemState() const;
@@ -126,6 +133,7 @@ private:
 	drivers::SdDriver& _sdDriver;
 	middleware::CellularMqttClient& _mqttClient;
 	ConnectivityTask& _connectivityTask;
+	services::MqttPublishTask& _mqttPublishTask;
 	RemoteRelayCommandMailbox& _remoteRelayCommandMailbox;
 	SystemEventMailbox& _systemEventMailbox;
 	RemoteCommandExecution _remoteCommandExecution;

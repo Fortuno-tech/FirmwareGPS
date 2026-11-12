@@ -62,6 +62,12 @@ public:
         return acknowledged;
     }
 
+    bool hasPending(const char* topic) const
+    {
+        const int index = slotIndex(topic);
+        return index >= 0 && _slots[index].valid;
+    }
+
 private:
     struct Slot {
         MqttPublishMessage message{};

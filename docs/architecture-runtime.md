@@ -50,6 +50,39 @@ pressions SOS ont leurs fichiers dédiés. Les lignes non reconnues vont dans
 `system/`; les lignes mal formées vont dans `log/fortico.log`. Les
 enregistrements JSONL structurés et audits restent dans `log/fortico.jsonl`.
 
+## Surveillance de la batterie Li-Po 3S
+
+La mesure INA219 lit uniquement la tension du bus (I2C `0x40`); le pourcentage
+est une estimation grossière entre 10,5 V et 12,6 V. La surveillance est
+désactivée par défaut avec `FEATURE_BATTERY_MONITORING_ENABLED`; sans capteur,
+le firmware continue de démarrer et indique `available: false` avec tension
+et pourcentage à `null` en JSON. Une fois activée, la mesure est échantillonnée
+chaque seconde. Les états faible et critique utilisent des échantillons
+confirmés et une hystérésis (11,4/11,7 V et 10,5/10,8 V); ils déclenchent des
+événements d’alerte et de rétablissement. Les deux options
+`FEATURE_BATTERY_MONITORING_ENABLED` et `FEATURE_POWER_MANAGER_ENABLED` restent
+désactivées jusqu’au raccordement et à la validation du pack.
+
+Lorsque les deux options sont explicitement activées et que l’état critique est
+confirmé, le firmware tente d’envoyer un instantané batterie par MQTT, attend
+jusqu’à ce que le worker MQTT confirme la publication au client, avec un délai
+maximal de deux minutes. Si l’état du relais est `ENGAGED`, le DeepSleep est
+différé pour ne pas couper le moteur. Dans les autres cas, les tâches MQTT et
+connectivité, puis les drivers, sont arrêtés avant le DeepSleep matériel. Un
+timer RTC réveille l’ESP32 après une heure; le firmware redémarre,
+rééchantillonne la batterie et recommence le cycle si elle est toujours
+critique. En restant éveillé avec la batterie critique, les mesures batterie
+identiques sont coalescées à une publication par heure. Le scheduler FreeRTOS
+ne s’exécute pas pendant le DeepSleep et ne peut donc pas continuer en
+arrière-plan.
+
+L’arrêt logiciel actuel du service SIM7600 ne garantit pas sa mise hors
+tension; la consommation réelle en DeepSleep dépend aussi du comportement
+matériel du modem et des autres périphériques alimentés. Valider le courant de
+repos sur le montage final avant d’activer cette fonction. Le succès de la
+publication correspond à l’acceptation par le client MQTT, pas à une
+confirmation applicative du serveur.
+
 ## Modules prévus mais absents ou différés
 
 - `gps_driver.*` était un stub vide remplacé par `Sim7600GnssDriver`; les deux

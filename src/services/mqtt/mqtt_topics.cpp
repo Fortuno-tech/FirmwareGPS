@@ -13,8 +13,10 @@ bool MqttTopics::build(const char* vehicleId, const char* channel,
         vehicleId[0] == '\0' || channel[0] == '\0' || outputSize == 0U) {
         return false;
     }
-    if (std::strchr(vehicleId, '/') != nullptr ||
-        std::strchr(channel, '/') != nullptr) {
+    const std::size_t channelLength = std::strlen(channel);
+    if (std::strchr(vehicleId, '/') != nullptr || channel[0] == '/' ||
+        channel[channelLength - 1U] == '/' ||
+        std::strstr(channel, "//") != nullptr) {
         return false;
     }
     const int written = std::snprintf(output, outputSize, "fleet/%s/%s",

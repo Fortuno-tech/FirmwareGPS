@@ -8,7 +8,7 @@ namespace fortico {
 namespace services {
 
 struct MqttDeviceContext {
-    char deviceId[16];
+    char deviceId[64];
     const char* vehicleId;
     const char* firmware;
     char timestamp[24];

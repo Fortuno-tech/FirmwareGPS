@@ -237,6 +237,7 @@ const char* EventBus::eventIdToTopic(constants::EventID id) {
         case EventID::SOS_BUTTON_PRESSED:      return "sos_button_pressed";
         case EventID::FUEL_ANOMALY:            return "fuel_anomaly";
         case EventID::BATTERY_LOW:             return "battery_low";
+        case EventID::BATTERY_NORMAL:          return "battery_normal";
         case EventID::DIAGNOSTIC_WARNING:      return "diagnostic_warning";
         case EventID::OTA_AVAILABLE:           return "ota_available";
         case EventID::OTA_READY:               return "ota_ready";

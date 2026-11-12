@@ -1,6 +1,7 @@
 #include "managers/telemetry_manager/telemetry_manager.h"
 
 #include "constants/events.h"
+#include "config/project_config.h"
 #include "utils/timer_utils.h"
 
 namespace fortico {
@@ -8,12 +9,12 @@ namespace managers {
 
 TelemetryManager::TelemetryManager(drivers::BatteryDriver& battery,
 								   interfaces::IPublisher* publisher)
-	: _battery(battery), _publisher(publisher), _packet{}, _initialized(false) {}
+	: _battery(battery), _publisher(publisher), _packet{}, _initialized(false),
+	  _batteryEnabled(project::FEATURE_BATTERY_MONITORING_ENABLED) {}
 
 void TelemetryManager::init()
 {
-	_initialized = _battery.init() == constants::ErrorCode::OK ||
-				   _battery.isInitialized();
+	_initialized = true;
 	_packet = {};
 	_packet.seq = 0U;
 	_packet.timestamp = utils::Timer::millis();
@@ -23,10 +24,16 @@ void TelemetryManager::update()
 {
 	if (!_initialized) return;
 	float voltage = 0.0F;
-	if (_battery.readVoltage(voltage)) {
+	_packet.battery.available = _batteryEnabled &&
+		_battery.readVoltage(voltage);
+	if (_packet.battery.available) {
 		_packet.battery.voltage = voltage;
 		_packet.battery.percentage = _battery.readPercentage();
 		_packet.battery.isCritical = _battery.isCritical();
+	} else {
+		_packet.battery.voltage = 0.0F;
+		_packet.battery.percentage = 0.0F;
+		_packet.battery.isCritical = false;
 	}
 	_packet.timestamp = utils::Timer::millis();
 	++_packet.seq;

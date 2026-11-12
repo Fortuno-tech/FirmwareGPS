@@ -2,6 +2,9 @@
 
 #include <cstring>
 
+#include "services/mqtt/mqtt_identity.h"
+#include "services/mqtt/mqtt_topics.h"
+
 namespace fortico {
 namespace services {
 
@@ -189,6 +192,29 @@ bool MqttPublishQueue::acknowledgeLatestTelemetry(const char* topic,
 #else
     (void)topic;
     (void)generation;
+    return false;
+#endif
+}
+
+bool MqttPublishQueue::hasLatestTelemetry(const char* channel)
+{
+#ifdef ESP32_TARGET
+    if (_latestMutex == nullptr ||
+        xSemaphoreTake(_latestMutex, portMAX_DELAY) != pdTRUE) {
+        _logger.error(logging::TAG_MQTT,
+                      "[TELEMETRY][LATEST] mailbox lock failed while checking channel=%s",
+                      channel == nullptr ? "(null)" : channel);
+        return true;
+    }
+
+    char topic[96]{};
+    const bool validTopic = MqttTopics::build(
+        MqttIdentity::vehicleId(), channel, topic, sizeof(topic));
+    const bool pending = validTopic && _latestMailbox.hasPending(topic);
+    (void)xSemaphoreGive(_latestMutex);
+    return pending;
+#else
+    (void)channel;
     return false;
 #endif
 }

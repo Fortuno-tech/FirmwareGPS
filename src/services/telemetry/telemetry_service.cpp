@@ -14,6 +14,7 @@ namespace services {
 namespace {
 
 constexpr uint64_t kPeriodicStateMaxSilenceMs = 300000U;
+constexpr uint64_t kCriticalBatteryMaxSilenceMs = 3600000U;
 
 }  // namespace
 
@@ -122,6 +123,39 @@ bool TelemetryService::forcePublish()
 	return false;
 }
 
+bool TelemetryService::publishBatterySnapshot()
+{
+	if (!_running || _rtcDriver == nullptr) return false;
+	if (_gpsService != nullptr) _manager.setGps(_gpsService->data());
+	_manager.update();
+	if (!MqttContext::build(_mqttContext, *_rtcDriver)) return false;
+
+	char batteryPayload[512]{};
+	char batteryState[TelemetryStateCoalescer::kSignatureCapacity]{};
+	const auto& battery = _manager.packet().battery;
+	const int stateLength = std::snprintf(
+		batteryState, sizeof(batteryState), "%u|%.2f|%.2f|%u",
+		battery.available ? 1U : 0U,
+		static_cast<double>(battery.voltage),
+		static_cast<double>(battery.percentage),
+		battery.isCritical ? 1U : 0U);
+	if (stateLength < 0 ||
+		static_cast<std::size_t>(stateLength) >= sizeof(batteryState)) {
+		Serial.println("[TELEMETRY][ERROR] unable to format battery snapshot");
+		return false;
+	}
+	if (!PayloadBuilder::battery(_manager.packet(), _mqttContext,
+								 batteryPayload, sizeof(batteryPayload))) {
+		return false;
+	}
+	return enqueuePeriodicState(
+		"battery", batteryPayload, std::strlen(batteryPayload), batteryState,
+		_batteryStateCoalescer, _batterySuppressedCount,
+		utils::Timer::millis(), battery.isCritical
+			? kCriticalBatteryMaxSilenceMs
+			: kPeriodicStateMaxSilenceMs);
+}
+
 void TelemetryService::setRelay(types::RelayState relay)
 {
 	_manager.setRelay(relay);
@@ -152,10 +186,10 @@ bool TelemetryService::enqueueChannel(const char* channel, const char* payload,
 bool TelemetryService::enqueuePeriodicState(
 	const char* channel, const char* payload, std::size_t length,
 	const char* signature, TelemetryStateCoalescer& coalescer,
-	uint32_t& suppressedCount, uint64_t nowMs)
+	uint32_t& suppressedCount, uint64_t nowMs, uint64_t maxSilenceMs)
 {
 	if (!coalescer.shouldPublish(signature, nowMs,
-								 kPeriodicStateMaxSilenceMs)) {
+								 maxSilenceMs)) {
 		++suppressedCount;
 		return true;
 	}
@@ -296,7 +330,8 @@ void TelemetryService::update()
 				enqueuePeriodicState("fuel", fuelPayload,
 									 std::strlen(fuelPayload), fuelState,
 									 _fuelStateCoalescer,
-									 _fuelSuppressedCount, nowMs);
+									 _fuelSuppressedCount, nowMs,
+									 kPeriodicStateMaxSilenceMs);
 			}
 		}
 	}
@@ -308,7 +343,8 @@ void TelemetryService::update()
 			char batteryState[TelemetryStateCoalescer::kSignatureCapacity]{};
 			const auto& battery = _manager.packet().battery;
 			const int stateLength = std::snprintf(
-				batteryState, sizeof(batteryState), "%.2f|%.2f|%u",
+				batteryState, sizeof(batteryState), "%u|%.2f|%.2f|%u",
+				battery.available ? 1U : 0U,
 				static_cast<double>(battery.voltage),
 				static_cast<double>(battery.percentage),
 				battery.isCritical ? 1U : 0U);
@@ -329,7 +365,10 @@ void TelemetryService::update()
 				enqueuePeriodicState("battery", batteryPayload,
 									 std::strlen(batteryPayload), batteryState,
 									 _batteryStateCoalescer,
-									 _batterySuppressedCount, nowMs);
+									 _batterySuppressedCount, nowMs,
+									 battery.isCritical
+										? kCriticalBatteryMaxSilenceMs
+										: kPeriodicStateMaxSilenceMs);
 			}
 		}
 	}

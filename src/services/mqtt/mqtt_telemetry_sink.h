@@ -20,7 +20,11 @@ public:
                           _telemetryTopic, sizeof(_telemetryTopic));
     }
 
-    bool begin() override { return _telemetryTopic[0] != '\0'; }
+    bool begin() override
+    {
+        return MqttTopics::build(_vehicleId, MqttTopics::TELEMETRY,
+                                 _telemetryTopic, sizeof(_telemetryTopic));
+    }
 
     bool publish(const char* payload, std::size_t length,
                  bool highPriority = false) override

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "app/app_state_machine/app_state_machine.hpp"
 #include "app/system_controller/system_controller.hpp"
 #include "app/task_manager/task_manager.hpp"
@@ -47,7 +49,8 @@ public:
 				drivers::RtcDriver& rtcDriver,
 				drivers::SdDriver& sdDriver,
 				middleware::CellularMqttClient& mqttClient,
-				ConnectivityTask& connectivityTask);
+				ConnectivityTask& connectivityTask,
+				services::MqttPublishTask& mqttPublishTask);
 
 	bool init();
 	bool start();
@@ -65,6 +68,10 @@ private:
 	AppStateMachine _stateMachine;
 	bool _initialized;
 	bool _running;
+	uint32_t _criticalModeStartedMs;
+	uint32_t _lastBatterySnapshotAttemptMs;
+	bool _batterySnapshotQueued;
+	bool _criticalSleepDeferredForRelay;
 };
 
 }  // namespace app

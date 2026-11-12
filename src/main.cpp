@@ -61,7 +61,9 @@
 #include "services/security/ota_key_store.h"
 #include "config/pin_config.h"
 #include "config/hardware_config.h"
+#include "config/project_config.h"
 #include "config/security_config.h"
+#include <esp_mac.h>
 
 namespace {
 
@@ -98,10 +100,11 @@ fortico::core::Watchdog g_watchdog;
 fortico::core::EspTaskWdtBackend g_watchdogBackend;
 fortico::core::MemoryMonitor g_memoryMonitor;
 fortico::core::Diagnostics g_diagnostics(g_memoryMonitor);
-fortico::core::PowerMonitor g_powerMonitor(g_battery);
+fortico::core::PowerMonitor g_powerMonitor(g_battery, &g_eventBus, &g_logger);
 fortico::interfaces::IDriver* g_powerDrivers[] = {&g_battery};
 fortico::managers::PowerManager g_powerManager(
-    g_powerMonitor, g_powerDrivers, sizeof(g_powerDrivers) / sizeof(g_powerDrivers[0]));
+    g_powerMonitor, g_powerDrivers,
+    sizeof(g_powerDrivers) / sizeof(g_powerDrivers[0]));
 fortico::managers::EspOtaBackend g_otaBackend;
 fortico::managers::Ed25519OtaVerifier g_otaVerifier(nullptr);
 fortico::managers::OtaManager g_otaManager(g_otaBackend, g_otaVerifier);
@@ -129,7 +132,7 @@ fortico::managers::AlertManager g_alertManager(g_button, g_buzzer, g_led, &g_log
 fortico::services::RfidService g_rfidService(
     g_rfidDriver, g_authenticationService, g_eventBus, g_logger);
 fortico::interfaces::IDriver* g_diagnosticDrivers[] = {
-    &g_battery, &g_rfidDriver, &g_sim7600PowerDriver, &g_sim7600, &g_relayDriver,
+    &g_rfidDriver, &g_sim7600PowerDriver, &g_sim7600, &g_relayDriver,
     &g_fuelDriver, &g_rtcDriver, &g_sdDriver};
 fortico::managers::DiagnosticsManager g_diagnosticsManager(
     g_diagnosticDrivers, sizeof(g_diagnosticDrivers) / sizeof(g_diagnosticDrivers[0]));
@@ -137,7 +140,7 @@ fortico::services::DiagnosticsService g_diagnosticsService(
     g_diagnosticsManager, g_diagnostics, &g_eventBus);
 fortico::managers::TelemetryManager g_telemetryManager(g_battery, &g_eventBus);
 fortico::services::MqttTelemetrySink g_telemetrySink(
-     g_mqttPublishQueue, fortico::services::MqttIdentity::VehicleId);
+     g_mqttPublishQueue, fortico::services::MqttIdentity::vehicleId());
 fortico::services::TelemetryService g_telemetryService(
      g_telemetryManager, &g_telemetrySink, &g_gpsService, &g_rtcDriver,
      &g_temperatureSensor, &g_logger);
@@ -173,7 +176,8 @@ fortico::app::Application g_application(
     g_rtcDriver,
     g_sdDriver,
     g_mqttClient,
-    g_connectivityTask);
+    g_connectivityTask,
+    g_mqttPublishTask);
 
 bool g_started = false;
 
@@ -218,6 +222,30 @@ bool isValidProvisioningText(const String& value, size_t maxLength)
     return true;
 }
 
+void printEsp32MacAddresses()
+{
+    struct MacInterface {
+        const char* name;
+        esp_mac_type_t type;
+    };
+    const MacInterface interfaces[] = {
+        {"WIFI_STA", ESP_MAC_WIFI_STA},
+        {"WIFI_AP", ESP_MAC_WIFI_SOFTAP},
+        {"BLUETOOTH", ESP_MAC_BT},
+        {"ETHERNET", ESP_MAC_ETH},
+    };
+    for (const MacInterface& interface : interfaces) {
+        uint8_t mac[6]{};
+        if (esp_read_mac(mac, interface.type) == ESP_OK) {
+            Serial.printf("PROV:MAC:%s:%02X:%02X:%02X:%02X:%02X:%02X\n",
+                          interface.name, mac[0], mac[1], mac[2], mac[3],
+                          mac[4], mac[5]);
+        } else {
+            Serial.printf("PROV:MAC:%s:UNAVAILABLE\n", interface.name);
+        }
+    }
+}
+
 }  // namespace
 
 void handleSerialProvisioning(
@@ -233,6 +261,7 @@ void handleSerialProvisioning(
         Serial.println(F("[PROV] Device provisioned. Waiting 15s for serial commands..."));
     }
     Serial.println(F("PROV:READY"));
+    printEsp32MacAddresses();
 
     String line = "";
     line.reserve(kMaxSerialLineLength);
@@ -361,9 +390,24 @@ void handleSerialProvisioning(
                                 strncpy(creds.password, fields[6].c_str(),
                                         sizeof(creds.password) - 1U);
 
+                                char factoryDeviceId[
+                                    fortico::services::MqttIdentity::DeviceIdCapacity]{};
+                                const char* deviceId = fields[2].c_str();
+                                if (fields[2] == "AUTO") {
+                                    if (!fortico::services::MqttIdentity::factoryDeviceId(
+                                            factoryDeviceId,
+                                            sizeof(factoryDeviceId))) {
+                                        Serial.println(F("PROV:FAIL:DEVICE_ID"));
+                                        line = "";
+                                        continue;
+                                    }
+                                    deviceId = factoryDeviceId;
+                                }
                                 if (provisioningService.provisionDevice(
                                     rootKey, 32, otaPubKey, 32, creds,
-                                    fields[2].c_str(), fields[3].c_str())) {
+                                    deviceId, fields[3].c_str())) {
+                                    Serial.printf("PROV:DEVICE_ID:%s\n",
+                                                  deviceId);
                                     Serial.println(F("PROV:OK"));
                                     return;
                                 }
@@ -496,7 +540,56 @@ void setup()
         g_alertManager.clear();
     }
 
-    g_securityService.start();
+    if (!g_securityService.start()) {
+        g_logger.error(fortico::logging::TAG_SYSTEM_CONTROLLER,
+                       "chargement des donnees de securite impossible");
+        return;
+    }
+    char provisionedVehicleId[
+        fortico::services::MqttIdentity::VehicleIdCapacity]{};
+    if (g_securityService.loadVehicleId(
+            provisionedVehicleId, sizeof(provisionedVehicleId))) {
+        if (!fortico::services::MqttIdentity::setVehicleId(
+                provisionedVehicleId)) {
+            g_logger.error(fortico::logging::TAG_SYSTEM_CONTROLLER,
+                           "identifiant vehicule provisionne invalide");
+            return;
+        }
+        g_logger.info(fortico::logging::TAG_SYSTEM_CONTROLLER,
+                      "identifiant vehicule MQTT charge depuis NVS: %s",
+                      provisionedVehicleId);
+    } else {
+        g_logger.warn(fortico::logging::TAG_SYSTEM_CONTROLLER,
+                      "identifiant vehicule absent de NVS; compatibilite avec l'identifiant par defaut %s",
+                      fortico::mqtt_identity::VEHICLE_ID);
+    }
+    char provisionedDeviceId[
+        fortico::services::MqttIdentity::DeviceIdCapacity]{};
+    if (g_securityService.loadDeviceId(
+            provisionedDeviceId, sizeof(provisionedDeviceId))) {
+        if (!fortico::services::MqttIdentity::setDeviceId(
+                provisionedDeviceId)) {
+            g_logger.error(fortico::logging::TAG_SYSTEM_CONTROLLER,
+                           "identifiant appareil provisionne invalide");
+            return;
+        }
+        g_logger.info(fortico::logging::TAG_SYSTEM_CONTROLLER,
+                      "identifiant appareil MQTT charge depuis NVS: %s",
+                      provisionedDeviceId);
+    } else {
+        char factoryDeviceId[
+            fortico::services::MqttIdentity::DeviceIdCapacity]{};
+        if (!fortico::services::MqttIdentity::factoryDeviceId(
+                factoryDeviceId, sizeof(factoryDeviceId)) ||
+            !fortico::services::MqttIdentity::setDeviceId(factoryDeviceId)) {
+            g_logger.error(fortico::logging::TAG_SYSTEM_CONTROLLER,
+                           "impossible de construire l'identifiant appareil depuis la MAC usine");
+            return;
+        }
+        g_logger.warn(fortico::logging::TAG_SYSTEM_CONTROLLER,
+                      "identifiant appareil NVS absent; MAC usine utilisee: %s",
+                      factoryDeviceId);
+    }
 
     uint8_t otaPubKey[32] = {};
     fortico::services::OtaKeyStore otaKeyStore(g_nvsDriver);

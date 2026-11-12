@@ -21,6 +21,7 @@ void testNewValueReplacesWaitingSnapshotAndOldAckCannotClearIt()
 
     TEST_ASSERT_TRUE(mailbox.store("fleet/unit/fuel", first,
                                    sizeof(first) - 1U));
+    TEST_ASSERT_TRUE(mailbox.hasPending("fleet/unit/fuel"));
     TEST_ASSERT_TRUE(mailbox.peek(pending, firstGeneration));
     TEST_ASSERT_EQUAL_STRING(first, pending.payload);
 
@@ -32,6 +33,7 @@ void testNewValueReplacesWaitingSnapshotAndOldAckCannotClearIt()
     TEST_ASSERT_EQUAL_STRING(latest, pending.payload);
     TEST_ASSERT_TRUE(mailbox.acknowledge(
         "fleet/unit/fuel", latestGeneration));
+    TEST_ASSERT_FALSE(mailbox.hasPending("fleet/unit/fuel"));
     TEST_ASSERT_FALSE(mailbox.peek(pending, latestGeneration));
 }
 
@@ -47,6 +49,7 @@ void testFuelAndBatterySnapshotsAreIndependentAndFair()
                                    sizeof(fuel) - 1U));
     TEST_ASSERT_TRUE(mailbox.store("fleet/unit/battery", battery,
                                    sizeof(battery) - 1U));
+    TEST_ASSERT_TRUE(mailbox.hasPending("fleet/unit/battery"));
     TEST_ASSERT_TRUE(mailbox.peek(pending, generation));
     TEST_ASSERT_EQUAL_STRING("fleet/unit/fuel", pending.topic);
     TEST_ASSERT_TRUE(mailbox.peek(pending, generation));

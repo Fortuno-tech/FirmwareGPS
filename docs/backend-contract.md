@@ -1,9 +1,25 @@
 # Backend contract (current firmware)
 
-This contract describes the wire behavior implemented by the firmware on the
-`task/t2-backend-contract` baseline. Vehicle topics use `VEH001`, the configured
-`MqttIdentity::vehicleId()`. The device identifier is loaded from provisioned
-NVS and is not the vehicle ID.
+This contract describes the wire behavior implemented by the firmware. Vehicle
+topics use the `vehicleId` provisioned into NVS. On devices provisioned before
+that value was stored, the firmware falls back to `VEH001`. The default topic
+examples below use `VEH001`; substitute the provisioned ID in each topic. The
+device identifier is loaded from provisioned NVS and is not the vehicle ID.
+Vehicle IDs must be 1–31 ASCII letters, digits, `_`, or `-`.
+The provisioned `deviceId` is the canonical identity used in payloads and in
+the command HMAC. It must be 1–63 ASCII letters, digits, `_`, or `-`. For a new
+device, provisioning may pass `AUTO` as the deviceId field; the firmware then
+uses `ESP32_<12-hex-digit-WIFI-STA-MAC>` and returns it as
+`PROV:DEVICE_ID:<id>`. During the serial provisioning window it also prints
+`PROV:MAC:<interface>:<address>` for the ESP32 STA Wi-Fi, AP Wi-Fi, Bluetooth,
+and Ethernet interface MACs. Those four addresses identify interfaces on one
+board; the stable deviceId uses only the factory STA MAC.
+
+The serial provisioning frame retains its existing field order:
+`PROV:<root-key-hex>:<ota-public-key-hex>:<deviceId-or-AUTO>:<vehicleId>:<mqtt-client-id>:<mqtt-username>:<mqtt-password>`.
+`AUTO` is a literal value in the deviceId field. Existing custom device IDs
+remain supported and are stored unchanged; on every boot, the same stored ID
+is used in JSON payloads and to verify command HMACs.
 
 ## Topics, QoS, and retain
 
@@ -156,12 +172,14 @@ Channel payloads are currently produced as follows:
   speed, course, satellites, `fix`, and `fixAgeMs`.
 * `fuel`: device/vehicle IDs, nullable timestamp, liters, percentage, anomaly.
   Published every 30 seconds, including while waiting for a driver badge.
-* `battery`: device/vehicle IDs, nullable timestamp, voltage,
-  approximate voltage-derived percentage, and critical flag. Percentage is a
-  rough voltage estimate, not a battery state-of-charge measurement. This
-  channel is sent every 30 seconds, including while waiting for a badge. The
-  firmware expects an INA219 at I2C address `0x40`; only voltage registers are
-  read. Do not route starter-motor current through the module.
+* `battery`: device/vehicle IDs, nullable timestamp, `available`, voltage,
+  approximate voltage-derived percentage, and critical flag. Voltage and
+  percentage are `null` while unavailable. The percentage is a rough Li-Po
+  3S voltage estimate, not a state-of-charge measurement. This channel is sent
+  every 30 seconds, including while waiting for a badge. Battery monitoring is
+  disabled by default until the pack and INA219 are connected and validated.
+  When enabled, the firmware expects an INA219 at I2C address `0x40` and reads
+  bus voltage only. Do not route starter-motor current through the module.
 * `button`: device/vehicle IDs, nullable timestamp, button name, pressed event,
   stable reason, and pressed state. A physical SOS press is published on
   `fleet/<vehicleId>/button`.
