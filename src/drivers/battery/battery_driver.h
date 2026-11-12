@@ -7,8 +7,6 @@
 namespace fortico {
 namespace drivers {
 
-// Calibration assumes a 0.1-ohm shunt (about +/-3.27 A range); never route
-// starter-motor current through this module.
 class BatteryDriver : public interfaces::IDriver {
 public:
 	explicit BatteryDriver(hal::I2cHal& i2cHal);
@@ -20,7 +18,6 @@ public:
 	bool isInitialized() const override;
 	void reset() override;
 	bool readVoltage(float& voltage) const;
-	bool readCurrent(float& currentAmps) const;
 	float readPercentage() const;
 	bool isCritical() const;
 
@@ -33,7 +30,6 @@ private:
 	bool _healthy;
 	bool _active;
 	float _voltage;
-	float _currentAmps;
 	float _percentage;
 };
 

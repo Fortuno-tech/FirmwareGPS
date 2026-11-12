@@ -308,9 +308,8 @@ void TelemetryService::update()
 			char batteryState[TelemetryStateCoalescer::kSignatureCapacity]{};
 			const auto& battery = _manager.packet().battery;
 			const int stateLength = std::snprintf(
-				batteryState, sizeof(batteryState), "%.2f|%.3f|%.2f|%u",
+				batteryState, sizeof(batteryState), "%.2f|%.2f|%u",
 				static_cast<double>(battery.voltage),
-				static_cast<double>(battery.currentAmps),
 				static_cast<double>(battery.percentage),
 				battery.isCritical ? 1U : 0U);
 			if (stateLength < 0 ||

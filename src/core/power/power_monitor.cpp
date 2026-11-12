@@ -38,10 +38,6 @@ bool PowerMonitor::readVoltage(float& voltage) const
 {
 	return _battery.readVoltage(voltage);
 }
-bool PowerMonitor::readCurrent(float& currentAmps) const
-{
-	return _battery.readCurrent(currentAmps);
-}
 float PowerMonitor::batteryPercentage() const
 {
 	return _battery.readPercentage();

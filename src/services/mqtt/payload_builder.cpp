@@ -90,7 +90,7 @@ bool PayloadBuilder::telemetry(const types::TelemetryPacket& packet,
 	if (deviceId == nullptr || vehicleId == nullptr || timestampIso == nullptr ||
 		output == nullptr || outputSize == 0U) return false;
 	const int written = std::snprintf(output, outputSize,
-		"{\"deviceId\":\"%s\",\"vehicleId\":\"%s\",\"timestamp\":\"%s\",\"seq\":%lu,\"gps\":{\"latitude\":%.7f,\"longitude\":%.7f,\"altitude\":%.1f,\"speed\":%.2f,\"heading\":%.1f,\"satellites\":%u,\"hdop\":%.2f,\"pdop\":%.2f,\"fix\":%s},\"fuel\":{\"liters\":%.2f,\"level\":%.2f,\"alarm\":%s},\"battery\":{\"voltage\":%.2f,\"currentA\":%.3f,\"percentage\":%.2f,\"critical\":%s},\"temperature\":null,\"relay\":%u,\"auth\":%u}",
+		"{\"deviceId\":\"%s\",\"vehicleId\":\"%s\",\"timestamp\":\"%s\",\"seq\":%lu,\"gps\":{\"latitude\":%.7f,\"longitude\":%.7f,\"altitude\":%.1f,\"speed\":%.2f,\"heading\":%.1f,\"satellites\":%u,\"hdop\":%.2f,\"pdop\":%.2f,\"fix\":%s},\"fuel\":{\"liters\":%.2f,\"level\":%.2f,\"alarm\":%s},\"battery\":{\"voltage\":%.2f,\"percentage\":%.2f,\"critical\":%s},\"temperature\":null,\"relay\":%u,\"auth\":%u}",
 		deviceId, vehicleId, timestampIso,
 		static_cast<unsigned long>(packet.seq),
 		packet.gps.latitude, packet.gps.longitude, packet.gps.altitudeMeters,
@@ -101,7 +101,7 @@ bool PayloadBuilder::telemetry(const types::TelemetryPacket& packet,
 		packet.gps.fixValid ? "true" : "false",
 		packet.fuel.liters, packet.fuel.percentage,
 		packet.fuel.anomalyDetected ? "true" : "false",
-		packet.battery.voltage, packet.battery.currentAmps,
+		packet.battery.voltage,
 		packet.battery.percentage,
 		packet.battery.isCritical ? "true" : "false",
 		static_cast<unsigned int>(packet.relay),
@@ -128,7 +128,7 @@ bool PayloadBuilder::telemetry(const types::TelemetryPacket& packet,
 	}
 	const int written = std::snprintf(
 		output, outputSize,
-		"{\"deviceId\":\"%s\",\"vehicleId\":\"%s\",\"timestamp\":%s,\"gps\":{\"latitude\":%.7f,\"longitude\":%.7f,\"altitude\":%.1f,\"speed\":%.2f,\"course\":%.1f,\"satellites\":%u,\"fix\":%s},\"fuel\":{\"liters\":%.2f,\"percentage\":%.2f,\"anomaly\":%s},\"battery\":{\"voltage\":%.2f,\"currentA\":%.3f,\"percentage\":%.2f,\"critical\":%s},\"rfid\":{\"driverId\":null,\"authorized\":%s},\"engine\":{\"relay\":%s,\"engineRunning\":null},\"network\":null,\"sdcard\":null,\"firmware\":\"%s\"}",
+		"{\"deviceId\":\"%s\",\"vehicleId\":\"%s\",\"timestamp\":%s,\"gps\":{\"latitude\":%.7f,\"longitude\":%.7f,\"altitude\":%.1f,\"speed\":%.2f,\"course\":%.1f,\"satellites\":%u,\"fix\":%s},\"fuel\":{\"liters\":%.2f,\"percentage\":%.2f,\"anomaly\":%s},\"battery\":{\"voltage\":%.2f,\"percentage\":%.2f,\"critical\":%s},\"rfid\":{\"driverId\":null,\"authorized\":%s},\"engine\":{\"relay\":%s,\"engineRunning\":null},\"network\":null,\"sdcard\":null,\"firmware\":\"%s\"}",
 		escaped.deviceId, escaped.vehicleId,
 		timestampJson,
 		packet.gps.latitude, packet.gps.longitude, packet.gps.altitudeMeters,
@@ -136,7 +136,7 @@ bool PayloadBuilder::telemetry(const types::TelemetryPacket& packet,
 		static_cast<unsigned int>(packet.gps.satellites),
 		packet.gps.fixValid ? "true" : "false", packet.fuel.liters,
 		packet.fuel.percentage, packet.fuel.anomalyDetected ? "true" : "false",
-		packet.battery.voltage, packet.battery.currentAmps,
+		packet.battery.voltage,
 		packet.battery.percentage,
 		packet.battery.isCritical ? "true" : "false",
 		packet.lastAuthResult == types::AuthenticationResult::AUTHORIZED ? "true" : "false",
@@ -198,9 +198,9 @@ bool PayloadBuilder::battery(const types::TelemetryPacket& packet,
 	if (!prepareContext(context, escaped) || !writeTimestamp(context, timestamp, sizeof(timestamp))) return false;
 	const int written = std::snprintf(
 		output, outputSize,
-		"{\"deviceId\":\"%s\",\"vehicleId\":\"%s\",\"timestamp\":%s,\"voltage\":%.2f,\"currentA\":%.3f,\"percentage\":%.2f,\"critical\":%s}",
+		"{\"deviceId\":\"%s\",\"vehicleId\":\"%s\",\"timestamp\":%s,\"voltage\":%.2f,\"percentage\":%.2f,\"critical\":%s}",
 		escaped.deviceId, escaped.vehicleId, timestamp, packet.battery.voltage,
-		packet.battery.currentAmps, packet.battery.percentage,
+		packet.battery.percentage,
 		packet.battery.isCritical ? "true" : "false");
 	return written >= 0 && static_cast<std::size_t>(written) < outputSize;
 }
