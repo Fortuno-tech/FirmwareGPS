@@ -12,6 +12,9 @@ SemaphoreHandle_t g_sdFilesystemMutex = xSemaphoreCreateRecursiveMutex();
 portMUX_TYPE g_sdMetricsMux = portMUX_INITIALIZER_UNLOCKED;
 fortico::hal::SdFilesystemLock::CallerMetrics
     g_sdCallerMetrics[fortico::hal::SdFilesystemLock::kMaxMetricCallers]{};
+char g_sdLockOwner[fortico::hal::SdFilesystemLock::kTaskNameLength]{};
+uint64_t g_sdLockOwnerSinceUs = 0U;
+uint32_t g_sdLockOwnerDepth = 0U;
 
 void recordLockMetrics(const char* taskName, uint64_t waitUs,
                        uint64_t holdUs, bool acquired,
@@ -46,7 +49,23 @@ void recordLockMetrics(const char* taskName, uint64_t waitUs,
                 ++metrics.acquisitions;
             } else {
                 ++metrics.timeouts;
+                std::strncpy(metrics.lastTimeoutOwner, g_sdLockOwner,
+                             sizeof(metrics.lastTimeoutOwner) - 1U);
             }
+        }
+    }
+    if (recordAttempt && acquired) {
+        if (g_sdLockOwnerDepth == 0U) {
+            std::strncpy(g_sdLockOwner, taskName, sizeof(g_sdLockOwner) - 1U);
+            g_sdLockOwnerSinceUs =
+                static_cast<uint64_t>(esp_timer_get_time());
+        }
+        ++g_sdLockOwnerDepth;
+    } else if (!recordAttempt && g_sdLockOwnerDepth > 0U) {
+        --g_sdLockOwnerDepth;
+        if (g_sdLockOwnerDepth == 0U) {
+            g_sdLockOwner[0] = '\0';
+            g_sdLockOwnerSinceUs = 0U;
         }
     }
     portEXIT_CRITICAL(&g_sdMetricsMux);
@@ -111,6 +130,15 @@ std::size_t SdFilesystemLock::snapshotMetrics(CallerMetrics* output,
     for (const CallerMetrics& metrics : g_sdCallerMetrics) {
         if (metrics.taskName[0] == '\0' || copied == capacity) continue;
         output[copied++] = metrics;
+    }
+    for (std::size_t index = 0U; index < copied; ++index) {
+        std::strncpy(output[index].currentOwner, g_sdLockOwner,
+                     sizeof(output[index].currentOwner) - 1U);
+        if (g_sdLockOwnerDepth > 0U) {
+            output[index].currentOwnerHoldUs =
+                static_cast<uint64_t>(esp_timer_get_time()) -
+                g_sdLockOwnerSinceUs;
+        }
     }
     portEXIT_CRITICAL(&g_sdMetricsMux);
     return copied;

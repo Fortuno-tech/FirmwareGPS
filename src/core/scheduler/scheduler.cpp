@@ -30,7 +30,7 @@ bool Scheduler::start()
 	(void)xSemaphoreTake(_startGate, 0U);
 	if (xTaskCreatePinnedToCore(&Scheduler::taskEntry, "SchedulerTask",
 		tasks::SCHEDULER_TASK_STACK_WORDS, this,
-		tasks::SYSTEM_CONTROLLER_TASK_PRIORITY, &_task,
+		tasks::SCHEDULER_TASK_PRIORITY, &_task,
 		tasks::CORE_APP_CRITICAL) != pdTRUE) return false;
 	reportTaskRuntimeConfiguration("SchedulerTask", tasks::CORE_APP_CRITICAL,
 								   tasks::SCHEDULER_TASK_PRIORITY, _task);

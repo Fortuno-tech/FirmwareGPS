@@ -9,6 +9,7 @@
 #include <driver/i2c.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <freertos/task.h>
 #endif
 
 namespace fortico {
@@ -218,9 +219,18 @@ bool I2cHal::readBounded(
         timeoutMs == 0U) {
         return false;
     }
+    const uint32_t operationStartUs = micros();
     if (!lock(timeoutMs)) {
+        const uint32_t totalUs = micros() - operationStartUs;
+        Serial.printf(
+            "[I2C][TIMING] op=readBounded task=%s address=0x%02X lock_wait_us=%lu transaction_us=0 total_us=%lu timeout_ms=%lu result=lock_timeout\n",
+            pcTaskGetName(nullptr), address,
+            static_cast<unsigned long>(totalUs),
+            static_cast<unsigned long>(totalUs),
+            static_cast<unsigned long>(timeoutMs));
         return false;
     }
+    const uint32_t transactionStartUs = micros();
 
     TickType_t timeoutTicks = pdMS_TO_TICKS(timeoutMs);
     if (timeoutTicks == 0U) {
@@ -228,7 +238,20 @@ bool I2cHal::readBounded(
     }
     const esp_err_t result = i2c_master_read_from_device(
         I2C_NUM_0, address, buffer, length, timeoutTicks);
+    const uint32_t transactionUs = micros() - transactionStartUs;
     unlock();
+    const uint32_t totalUs = micros() - operationStartUs;
+    if (result != ESP_OK || totalUs >= 20000U) {
+        Serial.printf(
+            "[I2C][TIMING] op=readBounded task=%s address=0x%02X lock_wait_us=%lu transaction_us=%lu total_us=%lu timeout_ms=%lu result=%s err=%d\n",
+            pcTaskGetName(nullptr), address,
+            static_cast<unsigned long>(transactionStartUs - operationStartUs),
+            static_cast<unsigned long>(transactionUs),
+            static_cast<unsigned long>(totalUs),
+            static_cast<unsigned long>(timeoutMs),
+            result == ESP_OK ? "ok" : "failed",
+            static_cast<int>(result));
+    }
     return result == ESP_OK;
 #else
     (void)address;
@@ -245,9 +268,13 @@ bool I2cHal::writeRead(uint8_t address, const uint8_t* writeBuffer, size_t write
     if (wire_ == nullptr || readBuffer == nullptr || readLength == 0U) {
         return false;
     }
+    const uint32_t lockStartUs = micros();
     if (!lock(timeoutMs)) {
-        Serial.println(
-            "[I2C][DBG] I2cHal::writeRead: lock failed");
+        Serial.printf(
+            "[I2C][DBG] I2cHal::writeRead: lock failed task=%s address=0x%02X wait_us=%lu timeout_ms=%lu\n",
+            pcTaskGetName(nullptr), address,
+            static_cast<unsigned long>(micros() - lockStartUs),
+            static_cast<unsigned long>(timeoutMs));
         return false;
     }
     const uint32_t effectiveTimeout = timeoutMs < 100U ? 100U : timeoutMs;

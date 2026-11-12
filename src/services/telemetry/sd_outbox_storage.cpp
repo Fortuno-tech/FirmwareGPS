@@ -67,16 +67,24 @@ void SdOutboxStorage::logTimingMetrics() const
                 break;
             }
         }
-        Serial.printf("[SD_LOCK][MAX] task=%s wait_us=%llu hold_us=%llu acquisitions=%lu timeouts=%lu\n",
+        Serial.printf("[SD_LOCK][MAX] task=%s wait_us=%llu hold_us=%llu acquisitions=%lu timeouts=%lu last_timeout_owner=%s\n",
                       current.taskName,
                       static_cast<unsigned long long>(current.maxWaitUs),
                       static_cast<unsigned long long>(current.maxHoldUs),
                       static_cast<unsigned long>(current.acquisitions),
-                      static_cast<unsigned long>(current.timeouts));
+                      static_cast<unsigned long>(current.timeouts),
+                      current.lastTimeoutOwner[0] == '\0'
+                          ? "unknown" : current.lastTimeoutOwner);
         Serial.printf("[SD_LOCK][ENQUEUE] task=%s wait_total_us=%llu hold_total_us=%llu\n",
                       current.taskName,
                       static_cast<unsigned long long>(waitDuringEnqueueUs),
                       static_cast<unsigned long long>(holdDuringEnqueueUs));
+    }
+    if (callerCount > 0U && callers[0].currentOwner[0] != '\0') {
+        Serial.printf("[SD_LOCK][OWNER] task=%s hold_us=%llu\n",
+                      callers[0].currentOwner,
+                      static_cast<unsigned long long>(
+                          callers[0].currentOwnerHoldUs));
     }
 }
 
