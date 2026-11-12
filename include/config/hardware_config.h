@@ -42,6 +42,8 @@ constexpr uint8_t I2C_MAX_CONSECUTIVE_FAILURES = 5;
 
 constexpr std::uint8_t DRIVER_MAX_CONSECUTIVE_FAILURES = 5U;
 constexpr uint32_t SPI_FREQUENCY_HZ = 4000000;
+/// Premier palier de qualification SD; le bus SPI générique reste à 4 MHz.
+constexpr uint32_t SD_SPI_FREQUENCY_HZ = 8000000U;
 constexpr uint32_t SD_HEALTH_POLL_MUTEX_TIMEOUT_MS = 1U;
 
 // ============================================================================

@@ -13,9 +13,6 @@
 namespace fortico {
 namespace drivers {
 
-// Vitesse de sécurité SPI pour la carte SD (4 MHz max pour éviter le bruit sur PCB/fils)
-static constexpr uint32_t SAFE_SD_SPI_SPEED = 4000000U;
-
 // ============================================================================
 // Constructeur
 // ============================================================================
@@ -61,10 +58,11 @@ constants::ErrorCode SdDriver::init()
         return constants::ErrorCode::SD_FAILURE;
     }
 
-    // Montage SD en utilisant le SPIClass géré par SpiHal avec vitesse sécurisée.
+    // Premier palier de qualification SD; la fréquence effective est tracée.
     bool mounted = false;
     for (uint8_t attempt = 0U; attempt < 3U && !mounted; ++attempt) {
-        mounted = SD.begin(pins::SD_CS, _spiHal.native(), SAFE_SD_SPI_SPEED);
+        mounted = SD.begin(
+            pins::SD_CS, _spiHal.native(), hardware::SD_SPI_FREQUENCY_HZ);
         if (!mounted) {
             SD.end();
             if (attempt + 1U < 3U) {
@@ -73,11 +71,16 @@ constants::ErrorCode SdDriver::init()
         }
     }
     if (!mounted) {
+        Serial.printf("[SD][SPI] initial mount failed speed_hz=%lu\n",
+                      static_cast<unsigned long>(
+                          hardware::SD_SPI_FREQUENCY_HZ));
         _healthy = false;
         _mounted = false;
         return constants::ErrorCode::SD_NOT_MOUNTED;
     }
 
+    Serial.printf("[SD][SPI] mounted speed_hz=%lu\n",
+                  static_cast<unsigned long>(hardware::SD_SPI_FREQUENCY_HZ));
     _mounted = true;
     _lastHealthCheckMs = millis();
 #else
@@ -153,10 +156,11 @@ constants::ErrorCode SdDriver::poll()
         pins::SD_MISO,
         pins::SD_CS);
 
-    // Vitesse lente (2 MHz) pour les essais de reconnexion
-    const uint32_t remountFreq = 2000000U;
-
-    if (SD.begin(pins::SD_CS, _spiHal.native(), remountFreq)) {
+    if (SD.begin(pins::SD_CS, _spiHal.native(),
+                 hardware::SD_SPI_FREQUENCY_HZ)) {
+        Serial.printf("[SD][SPI] remounted speed_hz=%lu\n",
+                      static_cast<unsigned long>(
+                          hardware::SD_SPI_FREQUENCY_HZ));
         _mounted             = true;
         _healthy             = true;
         _consecutiveFailures = 0U;
@@ -165,6 +169,8 @@ constants::ErrorCode SdDriver::poll()
         return constants::ErrorCode::OK;
     }
 
+    Serial.printf("[SD][SPI] remount failed speed_hz=%lu\n",
+                  static_cast<unsigned long>(hardware::SD_SPI_FREQUENCY_HZ));
     SD.end();
 #endif
 
@@ -191,7 +197,8 @@ bool SdDriver::start()
         return false;
     }
     if (!_mounted) {
-        if (!SD.begin(pins::SD_CS, _spiHal.native(), SAFE_SD_SPI_SPEED)) {
+        if (!SD.begin(pins::SD_CS, _spiHal.native(),
+                      hardware::SD_SPI_FREQUENCY_HZ)) {
             _healthy = false;
             return false;
         }
@@ -276,7 +283,8 @@ void SdDriver::reset()
         pins::SD_MISO,
         pins::SD_CS);
 
-    if (SD.begin(pins::SD_CS, _spiHal.native(), SAFE_SD_SPI_SPEED)) {
+    if (SD.begin(pins::SD_CS, _spiHal.native(),
+                 hardware::SD_SPI_FREQUENCY_HZ)) {
         _mounted = true;
         _healthy = true;
         _active  = true;
