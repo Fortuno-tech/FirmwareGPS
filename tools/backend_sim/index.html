@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FirmwareGPS — backend MQTT</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; background: #f3f5f8; color: #172033; }
+    body { max-width: 1080px; margin: 2rem auto; padding: 0 1rem; }
+    h1, h2 { margin-bottom: .5rem; }
+    section { background: white; border: 1px solid #dce2ea; border-radius: 10px; padding: 1rem; margin: 1rem 0; }
+    .row { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+    label { display: grid; gap: .35rem; font-weight: 600; }
+    input, select, button { font: inherit; padding: .55rem .7rem; border: 1px solid #aeb8c7; border-radius: 6px; }
+    button { cursor: pointer; background: #174ea6; color: white; border-color: #174ea6; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .muted { color: #526078; }
+    .error { color: #a32121; white-space: pre-wrap; }
+    .status { font-weight: 700; }
+    [hidden] { display: none !important; }
+    table { width: 100%; border-collapse: collapse; margin-top: .75rem; }
+    th, td { padding: .55rem; text-align: left; border-bottom: 1px solid #e4e8ee; overflow-wrap: anywhere; }
+    code { background: #edf0f5; padding: .1rem .25rem; border-radius: 3px; }
+    #confirmation { display: flex; align-items: center; gap: .5rem; font-weight: 400; }
+  </style>
+</head>
+<body>
+  <h1>Backend MQTT FirmwareGPS</h1>
+  <p class="muted">Interface de démonstration — utilisez uniquement un broker et un appareil de test.</p>
+
+  <section>
+    <h2>Connexion</h2>
+    <form id="connect-form" class="row">
+      <label>Clé API
+        <input id="api-key" type="password" autocomplete="off" required>
+      </label>
+      <button>Se connecter</button>
+      <span id="connection" class="status">Non connecté</span>
+    </form>
+    <p id="identity" class="muted"></p>
+    <p id="message" role="status"></p>
+  </section>
+
+  <section>
+    <h2>Envoyer une commande</h2>
+    <form id="command-form" class="row">
+      <label>Commande
+        <select id="command">
+          <option>GET_STATUS</option>
+          <option>SOS_ACK</option>
+          <option>STOP</option>
+          <option>ENGINE_OFF</option>
+          <option>ENGINE_ON</option>
+          <option>KILL</option>
+          <option>BADGE_ADD</option>
+          <option>BADGE_REMOVE</option>
+        </select>
+      </label>
+      <label id="badge-field" hidden>UID du badge
+        <input id="badge-uid" placeholder="12:34:56:78" autocomplete="off">
+      </label>
+      <label id="confirmation" hidden>
+        <input id="confirmed" type="checkbox">
+        Je confirme l’envoi de cette commande au relais
+      </label>
+      <button id="send" disabled>Envoyer</button>
+    </form>
+    <p class="muted">Un ACK confirme la réception pour traitement. L’exécution du relais est confirmée séparément sur le topic <code>engine</code>.</p>
+  </section>
+
+  <section>
+    <h2>Commandes récentes</h2>
+    <table>
+      <thead><tr><th>Date</th><th>ID</th><th>Séquence</th><th>Commande</th><th>État</th><th>Erreur</th></tr></thead>
+      <tbody id="commands"></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Messages MQTT reçus</h2>
+    <pre id="events" class="muted">Connectez-vous pour charger les messages.</pre>
+  </section>
+
+  <script>
+    let apiKey = "";
+    let refreshTimer;
+    const relayCommands = new Set(["STOP", "ENGINE_OFF", "ENGINE_ON", "KILL"]);
+    const badgeCommands = new Set(["BADGE_ADD", "BADGE_REMOVE"]);
+    const commandSelect = document.getElementById("command");
+    const message = document.getElementById("message");
+
+    async function api(path, options = {}) {
+      const response = await fetch(path, {
+        ...options,
+        headers: { "Content-Type": "application/json", "X-API-Key": apiKey, ...(options.headers || {}) }
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail || body);
+        throw new Error(detail || `HTTP ${response.status}`);
+      }
+      return body;
+    }
+
+    function updateCommandFields() {
+      const command = commandSelect.value;
+      document.getElementById("badge-field").hidden = !badgeCommands.has(command);
+      document.getElementById("confirmation").hidden = !relayCommands.has(command);
+      document.getElementById("confirmed").checked = false;
+    }
+
+    async function refresh() {
+      const [status, commands, events] = await Promise.all([
+        api("/api/status"),
+        api("/api/commands?limit=30"),
+        api("/api/events?limit=30")
+      ]);
+      document.getElementById("connection").textContent = status.mqtt_connected ? "MQTT connecté" : "MQTT déconnecté";
+      document.getElementById("send").disabled = !status.mqtt_connected;
+      const body = document.getElementById("commands");
+      body.replaceChildren();
+      for (const item of commands) {
+        const row = document.createElement("tr");
+        const values = [
+          new Date(item.created_at * 1000).toLocaleString(),
+          item.id,
+          item.sequence,
+          item.command,
+          item.status,
+          item.error || ""
+        ];
+        for (const value of values) {
+          const cell = document.createElement("td");
+          cell.textContent = String(value);
+          row.appendChild(cell);
+        }
+        body.appendChild(row);
+      }
+      document.getElementById("events").textContent = events
+        .map(event => `${new Date(event.received_at * 1000).toLocaleString()} ${event.topic}\n${JSON.stringify(event.payload)}`)
+        .join("\n\n") || "Aucun message reçu.";
+    }
+
+    commandSelect.addEventListener("change", updateCommandFields);
+    updateCommandFields();
+
+    document.getElementById("connect-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      apiKey = document.getElementById("api-key").value;
+      message.textContent = "";
+      try {
+        const status = await api("/api/status");
+        document.getElementById("connection").textContent = status.mqtt_connected ? "MQTT connecté" : "MQTT déconnecté";
+        document.getElementById("identity").textContent = `Véhicule ${status.vehicle_id} — appareil ${status.device_id}`;
+        document.getElementById("send").disabled = !status.mqtt_connected;
+        await refresh();
+        clearInterval(refreshTimer);
+        refreshTimer = setInterval(() => refresh().catch(error => { message.textContent = error.message; }), 3000);
+      } catch (error) {
+        apiKey = "";
+        document.getElementById("connection").textContent = "Connexion refusée";
+        document.getElementById("send").disabled = true;
+        message.className = "error";
+        message.textContent = error.message;
+      }
+    });
+
+    document.getElementById("command-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      message.className = "";
+      message.textContent = "";
+      const payload = { command: commandSelect.value };
+      if (badgeCommands.has(payload.command)) payload.badgeUid = document.getElementById("badge-uid").value.trim();
+      if (relayCommands.has(payload.command)) payload.confirmed = document.getElementById("confirmed").checked;
+      try {
+        const result = await api("/api/commands", { method: "POST", body: JSON.stringify(payload) });
+        message.textContent = `Commande ${result.id} publiée (séquence ${result.sequence}).`;
+        await refresh();
+      } catch (error) {
+        message.className = "error";
+        message.textContent = error.message;
+      }
+    });
+  </script>
+</body>
+</html>

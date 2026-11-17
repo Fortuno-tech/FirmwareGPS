@@ -11,8 +11,36 @@
 #include "services/storage/storage_paths.h"
 #include "types/storage_types.h"
 
+#if defined(ESP32_TARGET)
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#endif
+
 namespace fortico {
 namespace services {
+
+class StorageBadgeMutex final {
+public:
+#if defined(ESP32_TARGET)
+	StorageBadgeMutex() : _handle(xSemaphoreCreateMutex()) {}
+	~StorageBadgeMutex()
+	{
+		if (_handle != nullptr) vSemaphoreDelete(_handle);
+	}
+	bool lock() const
+	{
+		return _handle != nullptr &&
+			   xSemaphoreTake(_handle, portMAX_DELAY) == pdTRUE;
+	}
+	void unlock() const { xSemaphoreGive(_handle); }
+
+private:
+	SemaphoreHandle_t _handle;
+#else
+	bool lock() const { return true; }
+	void unlock() const {}
+#endif
+};
 
 class StorageService : public interfaces::IService {
 public:
@@ -29,6 +57,7 @@ public:
 	bool addBadge(const char* normalizedUid);
 	bool removeBadge(const char* normalizedUid);
 	bool isBadgeAuthorized(const char* normalizedUid) const;
+	std::size_t badgeCount() const;
 	bool appendLog(const types::LogRecord& record);
 	bool appendCommandAudit(const char* id, const char* command,
 							uint64_t sequence, bool accepted,
@@ -43,6 +72,7 @@ private:
 	uint8_t _badges[MaxBadges][IBadgeHasher::DigestSize];
 	uint32_t _badgeCount;
 	bool _running;
+	mutable StorageBadgeMutex _badgeMutex;
 	bool loadBadges();
 	bool saveBadges() const;
 };

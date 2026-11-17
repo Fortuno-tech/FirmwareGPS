@@ -45,8 +45,9 @@ retained by the active publisher.
 
 ## Command JSON
 
-`fleet/VEH001/cmd` accepts one JSON object with exactly these fields (field
-order in the JSON is not significant):
+`fleet/VEH001/cmd` accepts one JSON object with these fields (field order in
+the JSON is not significant). `badgeUid` is required only for badge-management
+commands and forbidden for all other commands:
 
 ```json
 {
@@ -61,8 +62,29 @@ order in the JSON is not significant):
 `id` is 1–63 ASCII letters, digits, `_`, or `-`. `seq` is a positive unsigned
 64-bit integer and must be strictly greater than the last accepted sequence
 persisted in NVS. Commands are `STOP`, `ENGINE_OFF`, `KILL`, `ENGINE_ON`,
-`SOS_ACK`, and `GET_STATUS`. Duplicate IDs in the persisted 16-ID history are
-rejected even when the sequence is higher.
+`SOS_ACK`, `GET_STATUS`, `BADGE_ADD`, and `BADGE_REMOVE`. Badge operations
+require `badgeUid`, an ISO14443-A UID in colon-separated hexadecimal notation:
+4-byte (`XX:XX:XX:XX`), 7-byte, or 10-byte. Hexadecimal letters are normalized
+to uppercase by the firmware before validation and signing. Duplicate IDs in
+the persisted 16-ID history are rejected even when the sequence is higher.
+
+Example remote badge addition (replace the MAC placeholder with the
+HMAC-SHA256 of the canonical string shown below):
+
+```json
+{
+  "id": "badge-add-001",
+  "seq": 123,
+  "command": "BADGE_ADD",
+  "badgeUid": "12:34:56:78",
+  "timestamp": 1794000000,
+  "mac": "<64-hex-HMAC>"
+}
+```
+
+```text
+FORTICO-CMD-V1\nDEVICE-1\nbadge-add-001\n123\nBADGE_ADD\n1794000000\n12:34:56:78
+```
 
 `timestamp`, when present, is an unsigned Unix timestamp in whole seconds. A
 reliable RTC requires a timestamp; the absolute difference from device time
@@ -83,6 +105,10 @@ input is UTF-8/ASCII bytes, with no trailing newline:
 ```text
 FORTICO-CMD-V1\n<deviceId>\n<id>\n<seq>\n<command>\n<timestamp-or-hyphen>
 ```
+
+For `BADGE_ADD` and `BADGE_REMOVE`, append `\n<badgeUid>` after the timestamp
+field; the UID in the canonical string must be uppercase. Existing command
+canonical strings are unchanged.
 
 Fields are always in the displayed order, irrespective of JSON property
 order. Decimal integers have no sign or leading zeroes. The separators are
@@ -133,6 +159,19 @@ Failure uses a stable error string and reports the observed relay state. Either
 message can be delayed or lost before delivery; commands are not retried by
 the firmware, and the backend must correlate both phases by `id`. A missing
 receipt ACK does not prove that the queued action was canceled.
+
+Badge commands change the hashed RFID allowlist in NVS synchronously. A
+positive receipt means the NVS operation succeeded; these commands do not
+produce an engine execution event. Possible badge-specific receipt errors are
+`INVALID_BADGE_UID`, `BADGE_ALREADY_PRESENT`, `BADGE_CAPACITY_REACHED`,
+`BADGE_NOT_FOUND`, `BADGE_STORAGE_UNAVAILABLE`, and `BADGE_UPDATE_FAILED`.
+The allowlist currently holds at most two badges. A failed operation does not
+produce a success-shaped ACK. Since the command sequence is persisted during
+authorization, the backend must use a new, higher sequence even after a
+rejected operation. Badge management has the same device root-key privilege as
+other signed commands; backend authorization and broker ACLs must restrict it.
+Removing a badge clears the current local authentication; the driver must
+present an authorized badge again before engine-on authorization is available.
 
 ## Telemetry envelope and deduplication
 
@@ -203,7 +242,10 @@ can report `INVALID_PAYLOAD`, `SECURITY_NOT_CONFIGURED`,
 `BAD_MAC`, `REPLAY_STATE_UNAVAILABLE`, `REPLAY`,
 `REPLAY_STATE_WRITE_FAILED`, `LOCAL_AUTH_REQUIRED`, `INVALID_TOPIC`,
 `ENGINE_OFF_REJECTED`, `KILL_MOTION_UNSAFE`, `KILL_REJECTED`,
-`KILL_LATCHED`, `ENGINE_ON_REJECTED`, `STATUS_REJECTED`, or `UNKNOWN_COMMAND`.
+`KILL_LATCHED`, `ENGINE_ON_REJECTED`, `STATUS_REJECTED`,
+`INVALID_BADGE_UID`, `BADGE_ALREADY_PRESENT`, `BADGE_CAPACITY_REACHED`,
+`BADGE_NOT_FOUND`, `BADGE_STORAGE_UNAVAILABLE`, `BADGE_UPDATE_FAILED`, or
+`UNKNOWN_COMMAND`.
 Malformed payloads use `id: "unknown"` and `command: "UNKNOWN"` in the
 negative receipt ACK; invalid topics are audited but are not ACKed. The
 post-execution confirmation uses controller/relay error codes defined by the

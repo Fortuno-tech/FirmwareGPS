@@ -1,5 +1,67 @@
 # FirmwareGPS MQTT backend simulator
 
+## First local backend (API + SQLite + web interface)
+
+The package also provides a small single-device backend. It publishes signed
+commands, stores command history and received MQTT messages in SQLite, and
+serves a web page at `http://127.0.0.1:8000/`. Keep it bound to localhost for
+this first version; it has no user-management or production deployment layer.
+
+Install the dependencies:
+
+```powershell
+python -m pip install -r tools\backend_sim\requirements.txt
+```
+
+Configure a test broker and the identity/key matching a test device. `HMAC_KEY`
+is the device's 32-byte root key encoded as 64 hex characters. Never use a
+production key for local testing.
+
+```powershell
+$env:MQTT_HOST = "localhost"
+$env:MQTT_PORT = "1883"
+$env:MQTT_TLS = "false"
+$env:DEVICE_ID = "DEVICE-1"
+$env:VEHICLE_ID = "VEH001"
+$env:HMAC_KEY = "<64-hex-character test key>"
+$env:COMMAND_SEQUENCE = "1"
+$env:BACKEND_API_TOKEN = (python -c "import secrets; print(secrets.token_urlsafe(32))").Trim()
+$env:BACKEND_API_TOKEN
+$env:BACKEND_DATABASE = "tools\backend_sim\backend.sqlite3"
+python -m uvicorn tools.backend_sim.api:app --host 127.0.0.1 --port 8000
+```
+
+Open `http://127.0.0.1:8000/` and paste the API token into the connection
+field. The UI can send all commands in the firmware contract and shows receipt
+ACKs and execution results as separate statuses. Relay commands require an
+explicit confirmation in the UI and API. Badge commands require a colon-
+separated 4-, 7-, or 10-byte UID.
+
+The API uses `X-API-Key` authentication:
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/status` | MQTT status and configured device identity |
+| `POST` | `/api/commands` | Sign, persist, and publish a command |
+| `GET` | `/api/commands` | Recent command history |
+| `GET` | `/api/commands/{id}` | Command receipt/execution state |
+| `GET` | `/api/events` | Recent ACK, engine, and telemetry messages |
+
+`COMMAND_SEQUENCE` sets the first sequence only when the SQLite database is
+new. Thereafter the sequence is persisted and incremented before publishing.
+For an existing device with no database yet, set it higher than that device's
+last accepted command sequence. If publishing is unconfirmed, check command
+history before retrying: the broker may have received the original message.
+
+This MVP configures one device per process and stores its secret only in the
+environment. SQLite is local; use TLS and broker credentials for non-local
+brokers. Do not expose this development server directly to a network. A
+production deployment still needs managed secret storage, user identities and
+roles, encrypted transport to the web/API, multi-device configuration,
+operational backups, and monitoring.
+
+## Simulator
+
 This Python 3 tool publishes non-retained QoS 1 commands on
 `fleet/<VEHICLE_ID>/cmd`, signs them with the contract's HMAC-SHA256 canonical
 input, and listens on `cmd/ack`, `engine`, and `telemetry`. Telemetry deliveries
@@ -7,7 +69,7 @@ are deduplicated in-process using exactly `(deviceId, outboxSeq)`.
 
 ## Configure
 
-Install the only runtime dependency:
+Install the requirements (the MQTT-only simulator itself needs just `paho-mqtt`):
 
 ```powershell
 python -m pip install -r tools\backend_sim\requirements.txt

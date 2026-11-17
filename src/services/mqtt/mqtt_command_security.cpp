@@ -91,7 +91,32 @@ bool MqttCommandSecurity::validCommand(const char* command)
          std::strcmp(command, "KILL") == 0 ||
          std::strcmp(command, "ENGINE_ON") == 0 ||
          std::strcmp(command, "SOS_ACK") == 0 ||
-         std::strcmp(command, "GET_STATUS") == 0);
+         std::strcmp(command, "GET_STATUS") == 0 ||
+         std::strcmp(command, "BADGE_ADD") == 0 ||
+         std::strcmp(command, "BADGE_REMOVE") == 0);
+}
+
+bool MqttCommandSecurity::validBadgeUid(const char* uid)
+{
+    if (uid == nullptr) return false;
+    std::size_t length = 0U;
+    while (length < 30U && uid[length] != '\0') ++length;
+    if (length == 30U) return false;
+    const std::size_t byteCount = (length + 1U) / 3U;
+    if ((byteCount != 4U && byteCount != 7U && byteCount != 10U) ||
+        length != byteCount * 3U - 1U) {
+        return false;
+    }
+
+    for (std::size_t index = 0U; index < length; ++index) {
+        if ((index + 1U) % 3U == 0U) {
+            if (uid[index] != ':') return false;
+        } else if (!((uid[index] >= '0' && uid[index] <= '9') ||
+                     (uid[index] >= 'A' && uid[index] <= 'F'))) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool MqttCommandSecurity::buildCanonical(
@@ -102,6 +127,14 @@ bool MqttCommandSecurity::buildCanonical(
     if (!validId(request.id) || !validCommand(request.command) ||
         request.sequence == 0U || !safeDeviceId(deviceId) ||
         output == nullptr || outputSize == 0U) return false;
+
+    const bool badgeCommand =
+        std::strcmp(request.command, "BADGE_ADD") == 0 ||
+        std::strcmp(request.command, "BADGE_REMOVE") == 0;
+    if ((badgeCommand && !validBadgeUid(request.badgeUid)) ||
+        (!badgeCommand && request.badgeUid[0] != '\0')) {
+        return false;
+    }
 
     char timestamp[24]{};
     const char* timestampText = "-";
@@ -115,11 +148,18 @@ bool MqttCommandSecurity::buildCanonical(
         }
         timestampText = timestamp;
     }
-    const int written = std::snprintf(
-        output, outputSize, "FORTICO-CMD-V1\n%s\n%s\n%llu\n%s\n%s",
-        deviceId, request.id,
-        static_cast<unsigned long long>(request.sequence), request.command,
-        timestampText);
+    const int written = badgeCommand
+        ? std::snprintf(
+              output, outputSize,
+              "FORTICO-CMD-V1\n%s\n%s\n%llu\n%s\n%s\n%s",
+              deviceId, request.id,
+              static_cast<unsigned long long>(request.sequence),
+              request.command, timestampText, request.badgeUid)
+        : std::snprintf(
+              output, outputSize, "FORTICO-CMD-V1\n%s\n%s\n%llu\n%s\n%s",
+              deviceId, request.id,
+              static_cast<unsigned long long>(request.sequence),
+              request.command, timestampText);
     if (written <= 0 || static_cast<std::size_t>(written) >= outputSize) {
         return false;
     }
@@ -156,6 +196,14 @@ bool MqttCommandSecurity::authorize(
     rejectionReason = "INVALID_COMMAND";
     if (!validId(request.id) || !validCommand(request.command) ||
         request.sequence == 0U) return false;
+    const bool badgeCommand =
+        std::strcmp(request.command, "BADGE_ADD") == 0 ||
+        std::strcmp(request.command, "BADGE_REMOVE") == 0;
+    if ((badgeCommand && !validBadgeUid(request.badgeUid)) ||
+        (!badgeCommand && request.badgeUid[0] != '\0')) {
+        rejectionReason = "INVALID_BADGE_UID";
+        return false;
+    }
 
     if (reliableClock) {
         if (!request.hasTimestamp || nowTimestamp == 0U) {

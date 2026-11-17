@@ -58,7 +58,11 @@ constructor.
 
 `id` is 1–63 ASCII letters, digits, `_`, or `-`; `seq` is a positive,
 strictly increasing unsigned 64-bit number for that device. `command` must be
-one of `STOP`, `ENGINE_OFF`, `KILL`, `ENGINE_ON`, `SOS_ACK`, or `GET_STATUS`.
+one of `STOP`, `ENGINE_OFF`, `KILL`, `ENGINE_ON`, `SOS_ACK`, `GET_STATUS`,
+`BADGE_ADD`, or `BADGE_REMOVE`. Badge management commands require a `badgeUid`
+field in colon-separated hexadecimal notation for a 4-, 7-, or 10-byte UID.
+The firmware normalizes hexadecimal letters to uppercase before validating
+and signing the UID. Do not include `badgeUid` on other commands.
 `mac` is HMAC-SHA256 with that device's provisioned 32-byte root secret; the
 firmware contains no production key. MAC input is UTF-8 bytes with no trailing
 newline:
@@ -66,6 +70,10 @@ newline:
 ```text
 FORTICO-CMD-V1\n<device-id>\n<id>\n<seq>\n<command>\n<timestamp-or-hyphen>
 ```
+
+For `BADGE_ADD` and `BADGE_REMOVE`, append one more LF-separated field
+containing the normalized uppercase `badgeUid`. Existing command canonical
+strings remain unchanged.
 
 The final field is `-` when `timestamp` is omitted. When present, `timestamp`
 is Unix seconds and is covered by the MAC. The
@@ -87,8 +95,17 @@ request a relay cut; `KILL` is accepted only with a valid, fresh GPS fix and
 reported speed at or below 0.5 km/h.
 
 New firmware no longer seeds a shared RFID UID. Badge records can be added or
-removed only through the existing local serial provisioning window; the known
-legacy shared UID is removed from the stored allowlist during storage startup.
+removed through either the local serial provisioning window or signed,
+non-retained MQTT commands. Remote badge changes use the same per-device
+root-key HMAC and anti-replay sequence as other commands; backend authorization
+and broker ACLs must therefore restrict who may issue them. Successful
+commands are applied to the hashed NVS allowlist before a positive receipt ACK.
+Badge-specific errors distinguish duplicates, capacity exhaustion, missing
+badges, and storage failures. The known legacy shared UID is removed from the
+stored allowlist during storage startup.
+Removing a badge also clears the current local authentication, so the driver
+must present an authorized badge again before engine-on authorization is
+available.
 
 Devices provisioned before this replay-state format have no persisted command
 checkpoint and therefore reject remote commands closed until that state is

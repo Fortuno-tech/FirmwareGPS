@@ -16,8 +16,19 @@ from urllib.parse import urlsplit
 
 
 UINT64_MAX = (1 << 64) - 1
-COMMANDS = {"STOP", "ENGINE_OFF", "KILL", "ENGINE_ON", "SOS_ACK", "GET_STATUS"}
+COMMANDS = {
+    "STOP",
+    "ENGINE_OFF",
+    "KILL",
+    "ENGINE_ON",
+    "SOS_ACK",
+    "GET_STATUS",
+    "BADGE_ADD",
+    "BADGE_REMOVE",
+}
+BADGE_COMMANDS = {"BADGE_ADD", "BADGE_REMOVE"}
 ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,63}\Z", re.ASCII)
+VEHICLE_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,31}\Z", re.ASCII)
 TOPICS = ("cmd/ack", "engine", "telemetry")
 
 
@@ -93,12 +104,12 @@ class BrokerConfig:
         vehicle_id = _required_env("VEHICLE_ID")
         if not ID_PATTERN.fullmatch(device_id):
             raise ConfigurationError("DEVICE_ID must contain 1-63 ASCII letters, digits, '_' or '-'")
-        if not ID_PATTERN.fullmatch(vehicle_id):
-            raise ConfigurationError("VEHICLE_ID must contain 1-63 ASCII letters, digits, '_' or '-'")
+        if not VEHICLE_ID_PATTERN.fullmatch(vehicle_id):
+            raise ConfigurationError("VEHICLE_ID must contain 1-31 ASCII letters, digits, '_' or '-'")
 
-        key_text = _required_env("HMAC_TEST_KEY")
+        key_text = _required_env("HMAC_KEY", "HMAC_TEST_KEY")
         if not re.fullmatch(r"[0-9a-fA-F]{64}", key_text):
-            raise ConfigurationError("HMAC_TEST_KEY must be 64 hexadecimal characters (32 bytes)")
+            raise ConfigurationError("HMAC_KEY must be 64 hexadecimal characters (32 bytes)")
         try:
             command_sequence = int(os.environ.get("COMMAND_SEQUENCE", "1"))
         except ValueError as exc:
@@ -121,7 +132,12 @@ class BrokerConfig:
 
 
 def canonical_command(
-    device_id: str, command_id: str, sequence: int, command: str, timestamp: int | None
+    device_id: str,
+    command_id: str,
+    sequence: int,
+    command: str,
+    timestamp: int | None,
+    badge_uid: str | None = None,
 ) -> bytes:
     if not ID_PATTERN.fullmatch(command_id):
         raise ValueError("Command id must contain 1-63 ASCII letters, digits, '_' or '-'")
@@ -131,11 +147,30 @@ def canonical_command(
         raise ValueError(f"Unsupported command: {command}")
     if timestamp is not None and not 0 <= timestamp <= UINT64_MAX:
         raise ValueError("Command timestamp must be an unsigned uint64")
+    if command in BADGE_COMMANDS:
+        if not _valid_badge_uid(badge_uid):
+            raise ValueError("Badge commands require a valid badge UID")
+        badge_uid = badge_uid.upper()
+    elif badge_uid is not None:
+        raise ValueError("badgeUid is only valid for badge commands")
     timestamp_field = "-" if timestamp is None else str(timestamp)
-    return (
+    canonical = (
         f"FORTICO-CMD-V1\n{device_id}\n{command_id}\n{sequence}\n"
         f"{command}\n{timestamp_field}"
-    ).encode("ascii")
+    )
+    if badge_uid is not None:
+        canonical += f"\n{badge_uid}"
+    return canonical.encode("ascii")
+
+
+def _valid_badge_uid(value: str | None) -> bool:
+    if value is None:
+        return False
+    parts = value.split(":")
+    return (
+        len(parts) in {4, 7, 10}
+        and all(re.fullmatch(r"[0-9A-Fa-f]{2}", part) for part in parts)
+    )
 
 
 def build_command(
@@ -145,10 +180,13 @@ def build_command(
     sequence: int,
     command: str,
     timestamp: int | None,
+    badge_uid: str | None = None,
 ) -> dict[str, object]:
     mac = hmac.new(
         key,
-        canonical_command(device_id, command_id, sequence, command, timestamp),
+        canonical_command(
+            device_id, command_id, sequence, command, timestamp, badge_uid
+        ),
         hashlib.sha256,
     ).hexdigest()
     payload: dict[str, object] = {
@@ -156,6 +194,8 @@ def build_command(
         "seq": sequence,
         "command": command,
     }
+    if badge_uid is not None:
+        payload["badgeUid"] = badge_uid.upper()
     if timestamp is not None:
         payload["timestamp"] = timestamp
     payload["mac"] = mac

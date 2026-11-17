@@ -9,6 +9,21 @@ namespace fortico {
 namespace services {
 namespace {
 
+class BadgeLock final {
+public:
+	explicit BadgeLock(const StorageBadgeMutex& mutex)
+		: _mutex(mutex), _locked(_mutex.lock()) {}
+	~BadgeLock()
+	{
+		if (_locked) _mutex.unlock();
+	}
+	bool locked() const { return _locked; }
+
+private:
+	const StorageBadgeMutex& _mutex;
+	bool _locked;
+};
+
 constexpr const char* kLegacySharedBadgeUid = "91:51:E2:06";
 
 struct VersionedBadgeWhitelist {
@@ -126,6 +141,8 @@ bool StorageService::saveBadges() const
 
 bool StorageService::isBadgeAuthorized(const char* normalizedUid) const
 {
+	BadgeLock lock(_badgeMutex);
+	if (!lock.locked()) return false;
 	uint8_t digest[IBadgeHasher::DigestSize]{};
 	if (!_running || !_badgeHasher.hashBadge(normalizedUid, digest, sizeof(digest))) return false;
 	for (uint32_t index = 0U; index < _badgeCount; ++index) {
@@ -137,11 +154,24 @@ bool StorageService::isBadgeAuthorized(const char* normalizedUid) const
 	return false;
 }
 
+std::size_t StorageService::badgeCount() const
+{
+	BadgeLock lock(_badgeMutex);
+	return lock.locked() ? _badgeCount : 0U;
+}
+
 bool StorageService::addBadge(const char* normalizedUid)
 {
+	BadgeLock lock(_badgeMutex);
+	if (!lock.locked()) return false;
 	uint8_t digest[IBadgeHasher::DigestSize]{};
 	if (!_running || !_badgeHasher.hashBadge(normalizedUid, digest, sizeof(digest)) ||
-		isBadgeAuthorized(normalizedUid) || _badgeCount >= MaxBadges) return false;
+		_badgeCount >= MaxBadges) return false;
+	for (uint32_t index = 0U; index < _badgeCount; ++index) {
+		if (std::memcmp(digest, _badges[index], sizeof(digest)) == 0) {
+			return false;
+		}
+	}
 	std::memcpy(_badges[_badgeCount++], digest, sizeof(digest));
 	if (saveBadges()) return true;
 	--_badgeCount;
@@ -151,14 +181,24 @@ bool StorageService::addBadge(const char* normalizedUid)
 
 bool StorageService::removeBadge(const char* normalizedUid)
 {
+	BadgeLock lock(_badgeMutex);
+	if (!lock.locked()) return false;
 	uint8_t digest[IBadgeHasher::DigestSize]{};
 	if (!_running || !_badgeHasher.hashBadge(normalizedUid, digest, sizeof(digest))) return false;
 	for (uint32_t index = 0U; index < _badgeCount; ++index) {
 		if (std::memcmp(digest, _badges[index], sizeof(digest)) == 0) {
-			std::memmove(_badges[index], _badges[index + 1U],
-						 (_badgeCount - index - 1U) * sizeof(_badges[0]));
+			uint8_t previousBadges[MaxBadges][IBadgeHasher::DigestSize]{};
+			const uint32_t previousCount = _badgeCount;
+			std::memcpy(previousBadges, _badges, sizeof(_badges));
+			if (index + 1U < _badgeCount) {
+				std::memmove(_badges[index], _badges[index + 1U],
+							 (_badgeCount - index - 1U) * sizeof(_badges[0]));
+			}
 			--_badgeCount;
-			return saveBadges();
+			if (saveBadges()) return true;
+			_badgeCount = previousCount;
+			std::memcpy(_badges, previousBadges, sizeof(_badges));
+			return false;
 		}
 	}
 	return false;

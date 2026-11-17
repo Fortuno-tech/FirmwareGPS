@@ -79,6 +79,16 @@ bool decodeMac(const char* hex, uint8_t* output)
     return true;
 }
 
+void normalizeBadgeUid(char* uid)
+{
+    if (uid == nullptr) return;
+    for (char* cursor = uid; *cursor != '\0'; ++cursor) {
+        if (*cursor >= 'a' && *cursor <= 'f') {
+            *cursor = static_cast<char>(*cursor - 'a' + 'A');
+        }
+    }
+}
+
 bool parseRequest(const char* payload, std::size_t length,
                   MqttCommandRequest& request)
 {
@@ -90,6 +100,7 @@ bool parseRequest(const char* payload, std::size_t length,
     bool hasSequence = false;
     bool hasTimestamp = false;
     bool hasMac = false;
+    bool hasBadgeUid = false;
     char macHex[65]{};
 
     skipWhitespace(cursor, end);
@@ -124,6 +135,12 @@ bool parseRequest(const char* payload, std::size_t length,
                 return false;
             }
             hasMac = true;
+        } else if (std::strcmp(key, "badgeUid") == 0) {
+            if (hasBadgeUid ||
+                !readString(cursor, end, request.badgeUid,
+                            sizeof(request.badgeUid))) return false;
+            normalizeBadgeUid(request.badgeUid);
+            hasBadgeUid = true;
         } else {
             return false;
         }
@@ -339,6 +356,28 @@ void MqttCommandHandler::handle(const drivers::MqttIncomingMessage& message)
                 _mqttClient.connected(), _simService.isRunning(),
                 _gpsService.isRunning(), _sdDriver.isHealthy());
             actionError = accepted ? nullptr : "STATUS_REJECTED";
+        } else if (std::strcmp(request.command, "BADGE_ADD") == 0) {
+            if (!_storageService->isRunning()) {
+                actionError = "BADGE_STORAGE_UNAVAILABLE";
+            } else if (_storageService->isBadgeAuthorized(request.badgeUid)) {
+                actionError = "BADGE_ALREADY_PRESENT";
+            } else if (_storageService->badgeCount() >=
+                       StorageService::MaxBadges) {
+                actionError = "BADGE_CAPACITY_REACHED";
+            } else {
+                accepted = _storageService->addBadge(request.badgeUid);
+                actionError = accepted ? nullptr : "BADGE_UPDATE_FAILED";
+            }
+        } else if (std::strcmp(request.command, "BADGE_REMOVE") == 0) {
+            if (!_storageService->isRunning()) {
+                actionError = "BADGE_STORAGE_UNAVAILABLE";
+            } else if (!_storageService->isBadgeAuthorized(request.badgeUid)) {
+                actionError = "BADGE_NOT_FOUND";
+            } else {
+                accepted = _storageService->removeBadge(request.badgeUid);
+                if (accepted) _authenticationService->clearAuthentication();
+                actionError = accepted ? nullptr : "BADGE_UPDATE_FAILED";
+            }
         }
     }
 

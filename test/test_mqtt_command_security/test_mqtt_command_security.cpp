@@ -195,6 +195,83 @@ void testValidSignedCommandIsAccepted()
     TEST_ASSERT_NULL(reason);
 }
 
+void testBadgeUidIsIncludedInSignedCanonicalCommand()
+{
+    test::MockNvsDriver nvs;
+    initializeReplayState(nvs);
+    TestMacVerifier verifier;
+    services::MqttCommandSecurity security(nvs, verifier);
+    services::MqttCommandRequest request{};
+    std::strncpy(request.id, "badge-add-1", sizeof(request.id) - 1U);
+    std::strncpy(request.command, "BADGE_ADD",
+                 sizeof(request.command) - 1U);
+    std::strncpy(request.badgeUid, "12:34:56:78",
+                 sizeof(request.badgeUid) - 1U);
+    request.sequence = 1U;
+    request.timestamp = 1000U;
+    request.hasTimestamp = true;
+    sign(request);
+
+    char canonical[256]{};
+    std::size_t length = 0U;
+    TEST_ASSERT_TRUE(services::MqttCommandSecurity::buildCanonical(
+        request, "DEVICE-1", canonical, sizeof(canonical), length));
+    TEST_ASSERT_EQUAL_STRING(
+        "FORTICO-CMD-V1\nDEVICE-1\nbadge-add-1\n1\nBADGE_ADD\n1000\n12:34:56:78",
+        canonical);
+
+    const char* reason = nullptr;
+    TEST_ASSERT_TRUE(security.authorize(request, "DEVICE-1", true, 1000U,
+                                        false, reason));
+    TEST_ASSERT_NULL(reason);
+}
+
+void testBadgeUidTamperingAndInvalidUidAreRejected()
+{
+    test::MockNvsDriver nvs;
+    initializeReplayState(nvs);
+    TestMacVerifier verifier;
+    services::MqttCommandSecurity security(nvs, verifier);
+    services::MqttCommandRequest request{};
+    std::strncpy(request.id, "badge-add-1", sizeof(request.id) - 1U);
+    std::strncpy(request.command, "BADGE_ADD",
+                 sizeof(request.command) - 1U);
+    std::strncpy(request.badgeUid, "12:34:56:78",
+                 sizeof(request.badgeUid) - 1U);
+    request.sequence = 1U;
+    request.timestamp = 1000U;
+    request.hasTimestamp = true;
+    sign(request);
+    std::strncpy(request.badgeUid, "AA:BB:CC:DD",
+                 sizeof(request.badgeUid) - 1U);
+
+    const char* reason = nullptr;
+    TEST_ASSERT_FALSE(security.authorize(request, "DEVICE-1", true, 1000U,
+                                         false, reason));
+    TEST_ASSERT_EQUAL_STRING("BAD_MAC", reason);
+
+    std::strncpy(request.badgeUid, "12:34:56:7G",
+                 sizeof(request.badgeUid) - 1U);
+    TEST_ASSERT_FALSE(security.authorize(request, "DEVICE-1", true, 1000U,
+                                         false, reason));
+    TEST_ASSERT_EQUAL_STRING("INVALID_BADGE_UID", reason);
+}
+
+void testBadgeUidIsForbiddenOnUnrelatedCommands()
+{
+    services::MqttCommandRequest request{};
+    std::strncpy(request.id, "cmd-1", sizeof(request.id) - 1U);
+    std::strncpy(request.command, "STOP", sizeof(request.command) - 1U);
+    std::strncpy(request.badgeUid, "12:34:56:78",
+                 sizeof(request.badgeUid) - 1U);
+    request.sequence = 1U;
+
+    char canonical[256]{};
+    std::size_t length = 0U;
+    TEST_ASSERT_FALSE(services::MqttCommandSecurity::buildCanonical(
+        request, "DEVICE-1", canonical, sizeof(canonical), length));
+}
+
 void testTamperedCommandIsRejected()
 {
     test::MockNvsDriver nvs;
@@ -323,6 +400,9 @@ int main()
     RUN_TEST(testDocumentedVectorAcceptedThenRejectedAsReplay);
     RUN_TEST(testDocumentedExpiredVectorIsRejected);
     RUN_TEST(testValidSignedCommandIsAccepted);
+    RUN_TEST(testBadgeUidIsIncludedInSignedCanonicalCommand);
+    RUN_TEST(testBadgeUidTamperingAndInvalidUidAreRejected);
+    RUN_TEST(testBadgeUidIsForbiddenOnUnrelatedCommands);
     RUN_TEST(testTamperedCommandIsRejected);
     RUN_TEST(testReplayedCommandIsRejected);
     RUN_TEST(testPreviouslyAcceptedIdIsRejectedWithHigherSequence);

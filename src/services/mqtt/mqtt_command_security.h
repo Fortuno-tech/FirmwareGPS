@@ -14,6 +14,7 @@ namespace services {
 struct MqttCommandRequest {
     char id[64];
     char command[32];
+    char badgeUid[30];
     uint64_t sequence;
     uint64_t timestamp;
     bool hasTimestamp;
@@ -35,6 +36,7 @@ public:
                                std::size_t& outputLength);
     static bool validId(const char* id);
     static bool validCommand(const char* command);
+    static bool validBadgeUid(const char* uid);
 
 private:
     bool loadReplayState(types::MqttCommandReplayState& state) const;

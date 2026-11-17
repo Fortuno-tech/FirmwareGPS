@@ -65,6 +65,35 @@ class CommandSigningTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             canonical_command("DEVICE-1", "cmd-1", 1, "UNAUTHORIZED", 1000)
 
+    def test_badge_command_signs_normalized_uid_and_includes_it_in_payload(self) -> None:
+        payload = build_command(
+            TEST_KEY,
+            "DEVICE-1",
+            "badge-add-001",
+            1,
+            "BADGE_ADD",
+            1000,
+            "12:34:ab:cd",
+        )
+        canonical = b"FORTICO-CMD-V1\nDEVICE-1\nbadge-add-001\n1\nBADGE_ADD\n1000\n12:34:AB:CD"
+        self.assertEqual(payload["badgeUid"], "12:34:AB:CD")
+        self.assertEqual(
+            payload["mac"],
+            hmac.new(TEST_KEY, canonical, hashlib.sha256).hexdigest(),
+        )
+
+    def test_badge_uid_is_required_only_for_badge_commands(self) -> None:
+        with self.assertRaises(ValueError):
+            canonical_command("DEVICE-1", "cmd-1", 1, "BADGE_ADD", 1000)
+        with self.assertRaises(ValueError):
+            canonical_command(
+                "DEVICE-1", "cmd-1", 1, "STOP", 1000, "12:34:56:78"
+            )
+        with self.assertRaises(ValueError):
+            canonical_command(
+                "DEVICE-1", "cmd-1", 1, "BADGE_ADD", 1000, "12:34"
+            )
+
 
 class ScenarioTests(unittest.TestCase):
     def test_replay_reuses_exact_payload(self) -> None:
@@ -173,6 +202,29 @@ class EnvironmentConfigTests(unittest.TestCase):
             "HMAC_TEST_KEY": "not-a-key",
         }
         with patch.dict(os.environ, env, clear=True), self.assertRaises(ConfigurationError):
+            BrokerConfig.from_env()
+
+    def test_accepts_non_test_key_environment_name(self) -> None:
+        env = {
+            "MQTT_HOST": "localhost",
+            "DEVICE_ID": "DEVICE-1",
+            "VEHICLE_ID": "VEH001",
+            "HMAC_KEY": TEST_KEY.hex(),
+        }
+        with patch.dict(os.environ, env, clear=True):
+            result = BrokerConfig.from_env()
+        self.assertEqual(result.hmac_key, TEST_KEY)
+
+    def test_rejects_vehicle_id_longer_than_firmware_topic_contract(self) -> None:
+        env = {
+            "MQTT_HOST": "localhost",
+            "DEVICE_ID": "DEVICE-1",
+            "VEHICLE_ID": "V" * 32,
+            "HMAC_KEY": TEST_KEY.hex(),
+        }
+        with patch.dict(os.environ, env, clear=True), self.assertRaises(
+            ConfigurationError
+        ):
             BrokerConfig.from_env()
 
 
