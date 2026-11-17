@@ -3,6 +3,26 @@
 #include <cstddef>
 
 namespace fortico {
+namespace topics {
+
+constexpr const char* TELEMETRY = "fleet/%s/telemetry";
+constexpr const char* AUTH = "fleet/%s/rfid";
+constexpr const char* ALERT = "fleet/%s/alarm";
+constexpr const char* STATUS = "fleet/%s/status";
+constexpr const char* CMD = "fleet/%s/cmd";
+constexpr const char* OTA = "fleet/%s/ota";
+constexpr const char* LWT = "fleet/%s/lwt";
+constexpr const char* GPS = "fleet/%s/gps";
+constexpr const char* FUEL = "fleet/%s/fuel";
+constexpr const char* BATTERY = "fleet/%s/battery";
+constexpr const char* ENGINE = "fleet/%s/engine";
+constexpr const char* BLACKBOX = "fleet/%s/blackbox";
+constexpr const char* CMD_ACK = "fleet/%s/cmd/ack";
+
+}  // namespace topics
+}  // namespace fortico
+
+namespace fortico {
 namespace services {
 
 class MqttTopics final {

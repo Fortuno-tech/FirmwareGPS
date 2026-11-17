@@ -7,12 +7,6 @@
 #include "hal/i2c/i2c_hal.h"
 #include "interfaces/irfid_driver.h"
 
-#ifdef ESP32_TARGET
-#include <freertos/FreeRTOS.h>
-#include <freertos/semphr.h>
-#include <freertos/task.h>
-#endif
-
 namespace fortico {
 namespace drivers {
 
@@ -55,6 +49,9 @@ private:
                         const char* operation);
     bool readPn532Data(uint8_t* data, std::size_t length,
                        const char* operation);
+    bool readPn532AvailableData(uint8_t* data, std::size_t capacity,
+                               std::size_t& bytesRead,
+                               const char* operation);
     bool waitPn532Ready(uint32_t timeoutMs);
     bool readPn532Ready(bool& ready);
     bool executePn532Command(const uint8_t* command,
@@ -63,25 +60,17 @@ private:
                              std::size_t responseLength,
                              uint32_t timeoutMs,
                              bool waitForResponse);
-    bool validatePn532Frame(const uint8_t* frame, std::size_t frameSize,
-                            uint8_t responseCommand) const;
     bool configurePn532();
-
-#ifdef ESP32_TARGET
-    static void IRAM_ATTR irqHandler(void* context);
-#endif
 
 private:
     hal::I2cHal& _i2cHal;
     core::Logger& _logger;
 
-#ifdef ESP32_TARGET
-    SemaphoreHandle_t _irqSemaphore;
-#endif
-
     bool _initialized;
     bool _healthy;
     bool _active;
+    uint32_t _lastReadDiagnosticMs;
+    bool _hasReadDiagnostic;
 };
 
 }  // namespace drivers

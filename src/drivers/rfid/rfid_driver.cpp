@@ -8,6 +8,7 @@
 #include "config/hardware_config.h"
 #include "config/logging_config.h"
 #include "config/pin_config.h"
+#include "drivers/rfid/pn532_frame.h"
 
 namespace fortico {
 namespace drivers {
@@ -16,7 +17,6 @@ constexpr uint8_t kPn532Preamble = 0x00U;
 constexpr uint8_t kPn532StartCode1 = 0x00U;
 constexpr uint8_t kPn532StartCode2 = 0xFFU;
 constexpr uint8_t kPn532HostToPn532 = 0xD4U;
-constexpr uint8_t kPn532ResponseFromPn532 = 0xD5U;
 constexpr uint8_t kPn532Ready = 0x01U;
 constexpr uint8_t kPn532CommandGetFirmwareVersion = 0x02U;
 constexpr uint8_t kPn532CommandSamConfiguration = 0x14U;
@@ -35,29 +35,12 @@ constexpr uint32_t kPn532ReadyPollIntervalMs = 2U;
 
 RfidDriver::RfidDriver(hal::I2cHal& i2cHal, core::Logger& logger)
     : _i2cHal(i2cHal), _logger(logger)
-#ifdef ESP32_TARGET
-    , _irqSemaphore(nullptr)
-#endif
     , _initialized(false)
     , _healthy(false)
     , _active(false)
+    , _lastReadDiagnosticMs(0U)
+    , _hasReadDiagnostic(false)
 {
-}
-
-/* ============================================================
- * GESTIONNAIRE D'INTERRUPTION (ISR)
- * ============================================================ */
-
-void IRAM_ATTR RfidDriver::irqHandler(void* context)
-{
-    RfidDriver* const driver = static_cast<RfidDriver*>(context);
-    if (driver != nullptr && driver->_irqSemaphore != nullptr) {
-        BaseType_t higherPriorityTaskWoken = pdFALSE;
-        xSemaphoreGiveFromISR(driver->_irqSemaphore, &higherPriorityTaskWoken);
-        if (higherPriorityTaskWoken == pdTRUE) {
-            portYIELD_FROM_ISR();
-        }
-    }
 }
 
 bool RfidDriver::waitForPn532Availability(uint32_t timeoutMs, uint32_t pollIntervalMs)
@@ -87,7 +70,6 @@ void RfidDriver::configurePins()
 {
     pinMode(pins::PN532_RESET, OUTPUT);
     digitalWrite(pins::PN532_RESET, HIGH);
-    pinMode(pins::PN532_IRQ, INPUT_PULLUP);
 }
 
 void RfidDriver::performHardwareReset()
@@ -167,6 +149,42 @@ bool RfidDriver::readPn532Data(
         const uint8_t ready = static_cast<uint8_t>(wire.read());
         read = ready == kPn532Ready;
         for (std::size_t index = 0U; read && index < length; ++index) {
+            if (wire.available() == 0) {
+                read = false;
+                break;
+            }
+            data[index] = static_cast<uint8_t>(wire.read());
+        }
+    }
+    unlockI2c(operation, acquiredAtUs, waitUs);
+    return read;
+}
+
+bool RfidDriver::readPn532AvailableData(
+    uint8_t* data, std::size_t capacity, std::size_t& bytesRead,
+    const char* operation)
+{
+    bytesRead = 0U;
+    if (data == nullptr || capacity == 0U ||
+        capacity > kPn532MaxReadLength) {
+        return false;
+    }
+    uint32_t acquiredAtUs = 0U;
+    uint32_t waitUs = 0U;
+    if (!lockI2c(operation, acquiredAtUs, waitUs)) return false;
+
+    TwoWire& wire = _i2cHal.native();
+    wire.setTimeOut(PN532_I2C_TRANSACTION_TIMEOUT_MS);
+    const std::size_t requested = capacity + 1U;
+    const std::size_t received = wire.requestFrom(
+        static_cast<int>(RFID_PN532_I2C_ADDRESS),
+        static_cast<int>(requested));
+    bool read = received > 1U && received <= requested;
+    if (read) {
+        const uint8_t ready = static_cast<uint8_t>(wire.read());
+        read = ready == kPn532Ready;
+        bytesRead = received - 1U;
+        for (std::size_t index = 0U; read && index < bytesRead; ++index) {
             if (wire.available() == 0) {
                 read = false;
                 break;
@@ -279,33 +297,6 @@ bool RfidDriver::executePn532Command(
         readPn532Data(response, responseLength, "response-read");
 }
 
-bool RfidDriver::validatePn532Frame(
-    const uint8_t* frame, std::size_t frameSize,
-    uint8_t responseCommand) const
-{
-    if (frame == nullptr || frameSize < 9U ||
-        frame[0] != kPn532Preamble ||
-        frame[1] != kPn532StartCode1 ||
-        frame[2] != kPn532StartCode2 ||
-        frame[5] != kPn532ResponseFromPn532 ||
-        frame[6] != responseCommand) {
-        return false;
-    }
-
-    const std::size_t payloadLength = frame[3];
-    if (payloadLength < 2U || payloadLength + 7U > frameSize ||
-        static_cast<uint8_t>(frame[3] + frame[4]) != 0U ||
-        frame[6U + payloadLength] != 0U) {
-        return false;
-    }
-
-    uint8_t checksum = 0U;
-    for (std::size_t index = 5U; index <= 5U + payloadLength; ++index) {
-        checksum = static_cast<uint8_t>(checksum + frame[index]);
-    }
-    return checksum == 0U;
-}
-
 bool RfidDriver::configurePn532()
 {
     const uint8_t firmwareCommand[] = {kPn532CommandGetFirmwareVersion};
@@ -313,7 +304,8 @@ bool RfidDriver::configurePn532()
     if (!executePn532Command(
             firmwareCommand, sizeof(firmwareCommand), firmwareResponse,
             sizeof(firmwareResponse), PN532_DETECTION_TIMEOUT_MS, true) ||
-        !validatePn532Frame(firmwareResponse, sizeof(firmwareResponse), 0x03U)) {
+        !pn532::validateFrame(firmwareResponse, sizeof(firmwareResponse),
+                              0x03U)) {
         _logger.error(logging::TAG_RFID, "Firmware PN532 non detecte");
         return false;
     }
@@ -332,7 +324,7 @@ bool RfidDriver::configurePn532()
     if (!executePn532Command(
             samCommand, sizeof(samCommand), samResponse,
             sizeof(samResponse), PN532_DETECTION_TIMEOUT_MS, true) ||
-        !validatePn532Frame(
+        !pn532::validateFrame(
             samResponse, sizeof(samResponse),
             kPn532ResponseSamConfiguration)) {
         _logger.error(logging::TAG_RFID, "SAMConfig() a echoue");
@@ -366,17 +358,6 @@ constants::ErrorCode RfidDriver::init()
     }
 
     configurePins();
-
-    if (_irqSemaphore == nullptr) {
-        _irqSemaphore = xSemaphoreCreateBinary();
-        if (_irqSemaphore == nullptr) {
-            _logger.error(logging::TAG_RFID,
-                          "creation semaphore IRQ PN532 echouee");
-            return constants::ErrorCode::RFID_FAILURE;
-        }
-    }
-
-    attachInterruptArg(pins::PN532_IRQ, &RfidDriver::irqHandler, this, FALLING);
 
     performHardwareReset();
     if (!waitForPn532Availability(PN532_DETECTION_TIMEOUT_MS, PN532_DETECTION_POLL_MS)) {
@@ -430,47 +411,38 @@ void RfidDriver::reset()
 bool RfidDriver::readUid(uint8_t* uid, uint8_t& uidLength, uint32_t timeoutMs)
 {
     uidLength = 0U;
-    if (!_initialized || !_active || !_healthy || uid == nullptr || _irqSemaphore == nullptr) {
+    if (!_initialized || !_active || !_healthy || uid == nullptr) {
         return false;
     }
 
 #ifdef ESP32_TARGET
-    const uint32_t waitStartedMs = millis();
-    bool responseReady = false;
-    while ((millis() - waitStartedMs) < timeoutMs) {
-        const uint32_t elapsedMs = millis() - waitStartedMs;
-        const uint32_t remainingMs = timeoutMs - elapsedMs;
-        if (xSemaphoreTake(
-                _irqSemaphore, pdMS_TO_TICKS(remainingMs)) != pdTRUE) {
-            return false;
-        }
-        const uint32_t readyWaitMs =
-            remainingMs < PN532_DETECTION_TIMEOUT_MS
-                ? remainingMs : PN532_DETECTION_TIMEOUT_MS;
-        if (waitPn532Ready(readyWaitMs)) {
-            responseReady = true;
-            break;
-        }
-    }
-    if (!responseReady) return false;
+    if (!waitPn532Ready(timeoutMs)) return false;
 
     uint8_t response[kPn532MaxReadLength]{};
-    const bool readSuccess = readPn532Data(
-        response, sizeof(response), "target-response-read");
-    bool detected = readSuccess &&
-        validatePn532Frame(response, sizeof(response),
-                           kPn532ResponseInListPassiveTarget) &&
-        response[7] == 1U;
-    if (detected) {
-        const uint8_t detectedLength = response[12];
-        if (detectedLength == 0U || detectedLength > 10U ||
-            static_cast<std::size_t>(detectedLength) + 14U > sizeof(response)) {
-            detected = false;
-        } else {
-            std::memcpy(uid, response + 13U, detectedLength);
-            uidLength = detectedLength;
+    std::size_t responseLength = 0U;
+    const bool readSuccess = readPn532AvailableData(
+        response, sizeof(response), responseLength, "target-response-read");
+    const bool validFrame = readSuccess &&
+        pn532::validateFrame(response, responseLength,
+                             kPn532ResponseInListPassiveTarget);
+    uint8_t detectedUidLength = 0U;
+    const bool detected = validFrame &&
+        pn532::extractPassiveTargetUid(response, responseLength, uid,
+                                       detectedUidLength);
+    if (!readSuccess || !validFrame) {
+        const uint32_t nowMs = millis();
+        if (!_hasReadDiagnostic ||
+            nowMs - _lastReadDiagnosticMs >= 5000U) {
+            _logger.warn(
+                logging::TAG_RFID,
+                "reponse PN532 invalide: lecture=%s longueur=%u",
+                readSuccess ? "ok" : "echec",
+                static_cast<unsigned int>(responseLength));
+            _lastReadDiagnosticMs = nowMs;
+            _hasReadDiagnostic = true;
         }
     }
+    if (detected) uidLength = detectedUidLength;
 
     const uint8_t detectCommand[] = {
         kPn532CommandInListPassiveTarget, 0x01U, 0x00U};

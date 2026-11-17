@@ -39,6 +39,15 @@ bornées dans les chemins documentés dans
 [connectivity-task-isolation.md](./connectivity-task-isolation.md).
 Cette propriété logicielle ne constitue pas une validation HIL.
 
+## Configuration consolidée
+
+`include/config/pin_config.h` reste la source de vérité des broches et contient
+également leur nom lisible pour les diagnostics. Les définitions MQTT de topics
+(anciens gabarits et suffixes utilisés par le builder) sont regroupées dans
+`src/services/mqtt/mqtt_topics.h`; les commandes AT et les niveaux QoS sont
+regroupés dans `include/config/sim7600_mqtt_config.h`. Ces regroupements ne
+changent pas le câblage runtime ni le format des topics publiés.
+
 Les journaux texte du Logger sont persistés sur la SD sous `/fortico/` et
 classés selon leur tag (`mqtt/`, `gps/`, `network/`, `rfid/`, `security/`,
 `storage/`, `telemetry/`, `fuel/`, `battery/`, `button/`, `led/` ou `system/`).

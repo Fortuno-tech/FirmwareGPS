@@ -131,5 +131,21 @@ inline bool ensureTextLogDirectory(
     return ensureDirectory(driver, destination.directory);
 }
 
+inline bool ensureTextLogDirectoryForDestination(
+    interfaces::ISdDriver& driver, const TextLogDestination& destination,
+    const char*& currentDirectory)
+{
+    if (currentDirectory != nullptr &&
+        std::strcmp(currentDirectory, destination.directory) == 0) {
+        return true;
+    }
+    if (!ensureTextLogDirectory(driver, destination)) {
+        currentDirectory = nullptr;
+        return false;
+    }
+    currentDirectory = destination.directory;
+    return true;
+}
+
 }  // namespace storage
 }  // namespace fortico

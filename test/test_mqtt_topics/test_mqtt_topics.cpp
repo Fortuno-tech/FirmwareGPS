@@ -1,6 +1,8 @@
 #include <cstring>
 #include <unity.h>
 
+#include "config/pin_config.h"
+#include "config/sim7600_mqtt_config.h"
 #include "services/mqtt/mqtt_identity.h"
 #include "services/mqtt/mqtt_topics.h"
 
@@ -18,6 +20,21 @@ void testBuildsVehicleTopic()
     TEST_ASSERT_TRUE(MqttTopics::build("VEH001", "battery",
                                        topic, sizeof(topic)));
     TEST_ASSERT_EQUAL_STRING("fleet/VEH001/battery", topic);
+}
+
+void testConsolidatedMqttAndPinConfiguration()
+{
+    TEST_ASSERT_EQUAL_STRING("fleet/%s/telemetry",
+                             fortico::topics::TELEMETRY);
+    TEST_ASSERT_EQUAL_STRING("fleet/%s/cmd/ack",
+                             fortico::topics::CMD_ACK);
+    TEST_ASSERT_EQUAL_UINT8(1U, fortico::mqtt_qos::COMMAND);
+    TEST_ASSERT_EQUAL_UINT8(2U, fortico::mqtt_qos::SOS_ALERT);
+    TEST_ASSERT_EQUAL_STRING("I2C_SDA",
+                             fortico::constants::gpioToName(
+                                 fortico::pins::I2C_SDA));
+    TEST_ASSERT_EQUAL_STRING("UNKNOWN_GPIO",
+                             fortico::constants::gpioToName(255U));
 }
 
 void testVehicleIdentityCanBeLoadedFromProvisioning()
@@ -75,6 +92,7 @@ int main()
 {
     UNITY_BEGIN();
     RUN_TEST(testBuildsVehicleTopic);
+    RUN_TEST(testConsolidatedMqttAndPinConfiguration);
     RUN_TEST(testVehicleIdentityCanBeLoadedFromProvisioning);
     RUN_TEST(testInvalidVehicleIdentityIsRejectedWithoutChangingCurrentId);
     RUN_TEST(testDeviceIdentityUsesProvisioningCharacterRules);

@@ -161,4 +161,32 @@ constexpr uint8_t SPARE_ADC_35 = 35;
 constexpr uint8_t SPARE_ADC_39 = 39;
 
 }  // namespace pins
+
+namespace constants {
+
+inline const char* gpioToName(uint8_t gpio)
+{
+    switch (gpio) {
+        case pins::I2C_SDA:         return "I2C_SDA";
+        case pins::I2C_SCL:         return "I2C_SCL";
+        case pins::SD_CS:           return "SD_CS";
+        case pins::SD_SCK:          return "SD_SCK";
+        case pins::SD_MOSI:         return "SD_MOSI";
+        case pins::SD_MISO:         return "SD_MISO";
+        case pins::PN532_IRQ:       return "PN532_IRQ";
+        case pins::PN532_RESET:     return "PN532_RESET";
+        case pins::SIM7600_TX1:     return "SIM7600_TX1";
+        case pins::SIM7600_RX1:     return "SIM7600_RX1";
+        case pins::RELAY_CTRL:      return "RELAY_CTRL";
+        case pins::BUZZER_SIGNAL:   return "BUZZER_SIGNAL";
+        case pins::LED_INDICATOR:   return "LED_INDICATOR";
+        case pins::BUTTON_SOS:      return "BUTTON_SOS";
+        case pins::BATTERY_ADC:     return "BATTERY_ADC";
+        case pins::TEMPERATURE_ADC: return "TEMPERATURE_ADC";
+        case pins::FUEL_ADC:        return "FUEL_ADC";
+        default:                    return "UNKNOWN_GPIO";
+    }
+}
+
+}  // namespace constants
 }  // namespace fortico

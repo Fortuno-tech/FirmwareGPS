@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 namespace fortico {
 namespace modem_mqtt {
 
@@ -50,4 +52,15 @@ struct Commands {
 };
 
 }  // namespace modem_mqtt
+
+namespace mqtt_qos {
+
+constexpr uint8_t DEFAULT = 1U;
+constexpr uint8_t SOS_ALERT = 2U;
+constexpr uint8_t COMMAND = 1U;
+constexpr uint8_t OTA = 1U;
+constexpr uint8_t LWT = 1U;
+constexpr uint8_t ALERT_STANDARD = 1U;
+
+}  // namespace mqtt_qos
 }  // namespace fortico

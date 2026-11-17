@@ -120,6 +120,31 @@ void testLogDirectoriesAreCreatedOnce()
     TEST_ASSERT_EQUAL_UINT32(3U, driver.directoryCount);
 }
 
+void testLogDirectoryCacheTracksTheCurrentTag()
+{
+    FakeSdDriver driver;
+    const char* currentDirectory = nullptr;
+    const auto systemDestination =
+        fortico::storage::textLogDestinationForLine(
+            "[      10][INFO ][SYSCTRL] started");
+    const auto ledDestination = fortico::storage::textLogDestinationForLine(
+        "[      11][INFO ][LED] indicator pattern=wait_badge");
+
+    TEST_ASSERT_TRUE(
+        fortico::storage::ensureTextLogDirectoryForDestination(
+            driver, systemDestination, currentDirectory));
+    TEST_ASSERT_EQUAL_STRING(
+        fortico::storage::kSystemDir, currentDirectory);
+    TEST_ASSERT_TRUE(
+        fortico::storage::ensureTextLogDirectoryForDestination(
+            driver, ledDestination, currentDirectory));
+    TEST_ASSERT_EQUAL_STRING(fortico::storage::kLedDir, currentDirectory);
+
+    TEST_ASSERT_TRUE(driver.exists(fortico::storage::kSystemDir));
+    TEST_ASSERT_TRUE(driver.exists(fortico::storage::kLedDir));
+    TEST_ASSERT_EQUAL_UINT32(3U, driver.directoryCount);
+}
+
 }  // namespace
 
 void setUp() {}
@@ -132,5 +157,6 @@ int main()
     RUN_TEST(testRfidAndStorageTagsUseDedicatedFiles);
     RUN_TEST(testMalformedLogLineUsesGeneralLogFile);
     RUN_TEST(testLogDirectoriesAreCreatedOnce);
+    RUN_TEST(testLogDirectoryCacheTracksTheCurrentTag);
     return UNITY_END();
 }
