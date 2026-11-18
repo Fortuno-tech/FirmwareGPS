@@ -17,6 +17,11 @@
     .muted { color: #526078; }
     .error { color: #a32121; white-space: pre-wrap; }
     .status { font-weight: 700; }
+    .battery-chart { width: 100%; height: auto; display: block; }
+    .battery-grid { stroke: #dce2ea; stroke-width: 1; }
+    .battery-axis-label { fill: #526078; font-size: 12px; }
+    .battery-line { fill: none; stroke: #174ea6; stroke-width: 3; }
+    .battery-point { fill: #174ea6; }
     [hidden] { display: none !important; }
     table { width: 100%; border-collapse: collapse; margin-top: .75rem; }
     th, td { padding: .55rem; text-align: left; border-bottom: 1px solid #e4e8ee; overflow-wrap: anywhere; }
@@ -79,6 +84,15 @@
   </section>
 
   <section>
+    <h2>Batterie</h2>
+    <p id="battery-summary" class="muted">En attente des mesures batterie.</p>
+    <p class="muted">Pourcentage estimé à partir de la tension (pack LiPo 3S); indicatif, pas un comptage exact des Ah consommés.</p>
+    <svg id="battery-chart" class="battery-chart" viewBox="0 0 800 280" role="img" aria-label="Historique du pourcentage estimé de batterie">
+      <text x="400" y="140" text-anchor="middle" class="battery-axis-label">Aucune mesure reçue.</text>
+    </svg>
+  </section>
+
+  <section>
     <h2>Messages MQTT reçus</h2>
     <pre id="events" class="muted">Connectez-vous pour charger les messages.</pre>
   </section>
@@ -90,6 +104,9 @@
     const badgeCommands = new Set(["BADGE_ADD", "BADGE_REMOVE"]);
     const commandSelect = document.getElementById("command");
     const message = document.getElementById("message");
+    const batteryChart = document.getElementById("battery-chart");
+    const batterySummary = document.getElementById("battery-summary");
+    const svgNamespace = "http://www.w3.org/2000/svg";
 
     async function api(path, options = {}) {
       const response = await fetch(path, {
@@ -104,6 +121,75 @@
       return body;
     }
 
+    function addSvgElement(name, attributes, text = "") {
+      const element = document.createElementNS(svgNamespace, name);
+      for (const [key, value] of Object.entries(attributes)) {
+        element.setAttribute(key, String(value));
+      }
+      if (text) element.textContent = text;
+      batteryChart.appendChild(element);
+      return element;
+    }
+
+    function renderBatteryHistory(events) {
+      const samples = events
+        .filter(event => event.payload?.available === true &&
+          Number.isFinite(event.payload.percentage) &&
+          Number.isFinite(event.payload.voltage) &&
+          event.payload.percentage >= 0 && event.payload.percentage <= 100)
+        .sort((left, right) => left.received_at - right.received_at);
+      const width = 800;
+      const height = 280;
+      const left = 54;
+      const right = 22;
+      const top = 18;
+      const bottom = 40;
+      const plotWidth = width - left - right;
+      const plotHeight = height - top - bottom;
+      batteryChart.replaceChildren();
+
+      for (const percentage of [0, 25, 50, 75, 100]) {
+        const y = top + (100 - percentage) * plotHeight / 100;
+        addSvgElement("line", { x1: left, y1: y, x2: width - right, y2: y, class: "battery-grid" });
+        addSvgElement("text", { x: left - 10, y: y + 4, "text-anchor": "end", class: "battery-axis-label" }, `${percentage}%`);
+      }
+
+      if (samples.length === 0) {
+        const text = events.length === 0
+          ? "En attente des mesures batterie."
+          : "Mesures présentes, mais INA219 indisponible.";
+        addSvgElement("text", { x: width / 2, y: height / 2, "text-anchor": "middle", class: "battery-axis-label" }, text);
+        batterySummary.textContent = "Aucun pourcentage batterie valide reçu.";
+        return;
+      }
+
+      const minTime = samples[0].received_at;
+      const maxTime = samples[samples.length - 1].received_at;
+      const timeRange = maxTime - minTime;
+      const points = samples.map(sample => ({
+        x: timeRange === 0
+          ? left + plotWidth / 2
+          : left + (sample.received_at - minTime) * plotWidth / timeRange,
+        y: top + (100 - sample.payload.percentage) * plotHeight / 100
+      }));
+      const path = points.map((point, index) =>
+        `${index === 0 ? "M" : "L"} ${point.x.toFixed(1)} ${point.y.toFixed(1)}`
+      ).join(" ");
+      addSvgElement("path", { d: path, class: "battery-line" });
+      for (const point of points) {
+        addSvgElement("circle", { cx: point.x, cy: point.y, r: 3.5, class: "battery-point" });
+      }
+
+      const firstLabel = new Date(minTime * 1000).toLocaleTimeString();
+      const lastLabel = new Date(maxTime * 1000).toLocaleTimeString();
+      addSvgElement("text", { x: left, y: height - 10, class: "battery-axis-label" }, firstLabel);
+      addSvgElement("text", { x: width - right, y: height - 10, "text-anchor": "end", class: "battery-axis-label" }, lastLabel);
+      const latest = samples[samples.length - 1];
+      batterySummary.textContent =
+        `${latest.payload.percentage.toFixed(1)} % — ${latest.payload.voltage.toFixed(2)} V — ` +
+        `mesure reçue le ${new Date(latest.received_at * 1000).toLocaleString()}`;
+    }
+
     function updateCommandFields() {
       const command = commandSelect.value;
       document.getElementById("badge-field").hidden = !badgeCommands.has(command);
@@ -112,10 +198,11 @@
     }
 
     async function refresh() {
-      const [status, commands, events] = await Promise.all([
+      const [status, commands, events, batteryHistory] = await Promise.all([
         api("/api/status"),
         api("/api/commands?limit=30"),
-        api("/api/events?limit=30")
+        api("/api/events?limit=30"),
+        api("/api/battery/history?limit=240")
       ]);
       document.getElementById("connection").textContent = !status.mqtt_connected
         ? "MQTT déconnecté"
@@ -153,6 +240,7 @@
         .map(event => `${new Date(event.received_at * 1000).toLocaleString()} ${event.topic}` +
           `${event.diagnostic ? `\n[DIAGNOSTIC] ${event.diagnostic}` : ""}\n${JSON.stringify(event.payload, null, 2)}`)
         .join("\n\n") || "Aucun message reçu.";
+      renderBatteryHistory(batteryHistory);
     }
 
     commandSelect.addEventListener("change", updateCommandFields);

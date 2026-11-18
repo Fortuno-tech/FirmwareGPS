@@ -55,9 +55,9 @@ constexpr bool FEATURE_JWT_DEVICE_AUTH_ENABLED = false;
 /// Active DiagnosticsManager/Service (runChecks périodiques)
 constexpr bool FEATURE_DIAGNOSTICS_ENABLED = true;
 
-/// Active la mesure de batterie INA219. Laisser désactivé jusqu'au câblage et
-/// à la validation du pack Li-Po 3S.
-constexpr bool FEATURE_BATTERY_MONITORING_ENABLED = false;
+/// Active la mesure de tension batterie INA219 et sa publication MQTT.
+/// La mise en veille reste contrôlée séparément par FEATURE_POWER_MANAGER_ENABLED.
+constexpr bool FEATURE_BATTERY_MONITORING_ENABLED = true;
 
 /// Active les actions de gestion d'alimentation (notamment SLEEP).
 /// À garder désactivé tant qu'une stratégie matérielle de mise en veille n'est

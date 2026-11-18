@@ -238,6 +238,15 @@ def create_app(
     def list_events(limit: int = Query(default=100, ge=1, le=500)) -> list[dict[str, Any]]:
         return runtime_or_error().database.list_events(limit)
 
+    @app.get("/api/battery/history", dependencies=[Depends(authorize)])
+    def list_battery_history(
+        limit: int = Query(default=120, ge=1, le=500),
+    ) -> list[dict[str, Any]]:
+        runtime = runtime_or_error()
+        return runtime.database.list_battery_history(
+            runtime.config.vehicle_id, limit
+        )
+
     return app
 
 

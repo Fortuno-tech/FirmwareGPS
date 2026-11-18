@@ -127,6 +127,25 @@ class BackendDatabaseTests(unittest.TestCase):
             self.assertIn("deviceId does not match", events[1]["diagnostic"])
             self.assertEqual(events[0]["payload"]["_rawPayload"], "\ufffdnot-json")
 
+    def test_battery_history_filters_topic_and_returns_latest_samples(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = BackendDatabase(Path(directory) / "backend.sqlite3")
+            database.record_event(
+                "fleet/VEH001/battery", {"available": True, "percentage": 50.0}
+            )
+            database.record_event(
+                "fleet/VEH001/status", {"mqtt_connected": True}
+            )
+            database.record_event(
+                "fleet/VEH001/battery", {"available": True, "percentage": 49.0}
+            )
+
+            samples = database.list_battery_history("VEH001", limit=1)
+
+            self.assertEqual(len(samples), 1)
+            self.assertEqual(samples[0]["topic"], "fleet/VEH001/battery")
+            self.assertEqual(samples[0]["payload"]["percentage"], 49.0)
+
 
 class BackendApiTests(unittest.TestCase):
     def test_api_requires_key_and_checks_command_confirmation(self) -> None:
@@ -179,6 +198,46 @@ class BackendApiTests(unittest.TestCase):
                             json={"command": "BADGE_ADD"},
                         )
                         self.assertEqual(missing_badge.status_code, 422)
+
+        asyncio.run(run())
+
+    def test_api_battery_history_requires_key_and_returns_samples(self) -> None:
+        async def run() -> None:
+            with tempfile.TemporaryDirectory() as directory:
+                app = create_app(
+                    config=test_config(),
+                    database_path=str(Path(directory) / "api.sqlite3"),
+                    api_token="test-api-token-that-is-long-enough",
+                    start_mqtt=False,
+                )
+                async with app.router.lifespan_context(app):
+                    runtime = app.state.runtime
+                    runtime.database.record_event(
+                        "fleet/VEH001/battery",
+                        {
+                            "available": True,
+                            "voltage": 12.1,
+                            "percentage": 76.2,
+                        },
+                    )
+                    async with httpx.AsyncClient(
+                        transport=httpx.ASGITransport(app=app),
+                        base_url="http://test",
+                    ) as client:
+                        unauthorized = await client.get(
+                            "/api/battery/history"
+                        )
+                        self.assertEqual(unauthorized.status_code, 401)
+                        response = await client.get(
+                            "/api/battery/history",
+                            headers={
+                                "X-API-Key": "test-api-token-that-is-long-enough"
+                            },
+                        )
+                        self.assertEqual(response.status_code, 200)
+                        self.assertEqual(
+                            response.json()[0]["payload"]["percentage"], 76.2
+                        )
 
         asyncio.run(run())
 

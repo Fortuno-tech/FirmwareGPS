@@ -42,6 +42,8 @@ class BackendDatabase:
                     received_at REAL NOT NULL,
                     diagnostic TEXT
                 );
+                CREATE INDEX IF NOT EXISTS idx_inbound_events_topic_id
+                    ON inbound_events(topic, id DESC);
                 """
             )
             event_columns = {
@@ -205,16 +207,32 @@ class BackendDatabase:
                 "SELECT * FROM inbound_events ORDER BY id DESC LIMIT ?",
                 (limit,),
             ).fetchall()
-        return [
-            {
-                "id": row["id"],
-                "topic": row["topic"],
-                "payload": json.loads(row["payload"]),
-                "received_at": row["received_at"],
-                "diagnostic": row["diagnostic"],
-            }
-            for row in rows
-        ]
+        return [self._event_record(row) for row in rows]
+
+    def list_battery_history(
+        self, vehicle_id: str, limit: int = 120
+    ) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT * FROM inbound_events
+                WHERE topic = ?
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (f"fleet/{vehicle_id}/battery", limit),
+            ).fetchall()
+        return [self._event_record(row) for row in rows]
+
+    @staticmethod
+    def _event_record(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "topic": row["topic"],
+            "payload": json.loads(row["payload"]),
+            "received_at": row["received_at"],
+            "diagnostic": row["diagnostic"],
+        }
 
     @staticmethod
     def _command_record(row: sqlite3.Row) -> dict[str, Any]:

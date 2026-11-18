@@ -53,12 +53,18 @@ The API uses `X-API-Key` authentication:
 | `GET` | `/api/commands` | Recent command history |
 | `GET` | `/api/commands/{id}` | Command receipt/execution state |
 | `GET` | `/api/events` | Recent messages from every subscribed firmware channel |
+| `GET` | `/api/battery/history` | Recent battery samples for the dashboard curve |
 
 `GET /api/status` also reports the exact command topic, expected output-topic
 subscriptions, HiveMQ connection settings (never credentials), subscription
 grant/rejection states, and the number/time of received messages. Inbound
 messages with invalid JSON or unexpected device identity are retained with a
 diagnostic instead of being silently discarded.
+
+The dashboard battery curve uses samples received on the firmware's `battery`
+topic. The firmware currently estimates percentage linearly from voltage for a
+3S LiPo pack; this is an indicative voltage-based estimate, not coulomb counting.
+Battery monitoring and power-management sleep are separate feature flags.
 
 `COMMAND_SEQUENCE` sets the first sequence only when the SQLite database is
 new. Thereafter the sequence is persisted and incremented before publishing.
