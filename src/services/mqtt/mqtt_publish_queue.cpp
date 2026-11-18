@@ -35,7 +35,7 @@ bool MqttPublishQueue::enqueue(const char* topic, const void* payload,
     if (topic == nullptr || payload == nullptr || topic[0] == '\0' ||
         length == 0U || std::strlen(topic) >= 96U || length > 1024U) {
         _logger.warn(logging::TAG_MQTT,
-                     "[PERF][MQTT_QUEUE] DROP invalid message length=%u",
+                     "[MQTT_QUEUE][DROP] invalid message length=%u",
                      static_cast<unsigned int>(length));
         return false;
     }
@@ -48,14 +48,14 @@ bool MqttPublishQueue::enqueue(const char* topic, const void* payload,
     QueueHandle_t queue = highPriority ? _highPriorityQueue : _normalPriorityQueue;
     if (queue == nullptr || xQueueSend(queue, &message, 0U) != pdTRUE) {
         _logger.warn(logging::TAG_MQTT,
-                     "[PERF][MQTT_QUEUE] DROP priority=%s",
+                     "[MQTT_QUEUE][DROP] priority=%s",
                      highPriority ? "HIGH" : "NORMAL");
         return false;
     }
-    _logger.info(logging::TAG_MQTT,
-                 "[PERF][MQTT_QUEUE] enqueue priority=%s length=%u",
-                 highPriority ? "HIGH" : "NORMAL",
-                 static_cast<unsigned int>(length));
+    _logger.debug(logging::TAG_MQTT,
+                  "[MQTT_QUEUE] enqueue priority=%s length=%u",
+                  highPriority ? "HIGH" : "NORMAL",
+                  static_cast<unsigned int>(length));
     return true;
 #else
     (void)highPriority;

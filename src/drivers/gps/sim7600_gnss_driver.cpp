@@ -170,9 +170,6 @@ bool Sim7600GnssDriver::readPosition(types::GpsData& position)
         hardware::SIM7600_GNSS_MUTEX_TIMEOUT_MS);
     const Sim7600Driver::CommandFailure commandFailure = _modem.lastCommandFailure();
     const uint32_t durationMs = utils::Timer::millis() - startMs;
-#ifdef ESP32_TARGET
-    if (response[0] != '\0') _logger.debug(logging::TAG_GPS, "RAW %s", response);
-#endif
     if (!commandOk) {
 #ifdef ESP32_TARGET
         const char* reason = "unknown";

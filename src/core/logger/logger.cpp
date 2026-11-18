@@ -195,12 +195,16 @@ void Logger::run() {
             vTaskDelay(1U);
         }
         const uint32_t nowMs = utils::Timer::millis();
-        if (nowMs - lastMetricsMs >= 10000U) {
+        if (nowMs - lastMetricsMs >= logging::LOGGER_METRICS_INTERVAL_MS) {
 #ifdef ESP32_TARGET
-            Serial.printf("[LOGGER][METRICS] queued=%u max_delay_ms=%lu dropped=%lu\n",
-                          static_cast<unsigned int>(uxQueueMessagesWaiting(_queue)),
-                          static_cast<unsigned long>(maximumQueueDelayMs),
-                          static_cast<unsigned long>(_droppedCount));
+            const UBaseType_t queued = uxQueueMessagesWaiting(_queue);
+            if (_droppedCount > 0U || maximumQueueDelayMs >= 500U ||
+                queued >= logging::QUEUE_LEN_LOGGER / 2U) {
+                Serial.printf("[LOGGER][WARN] queued=%u max_delay_ms=%lu dropped=%lu\n",
+                              static_cast<unsigned int>(queued),
+                              static_cast<unsigned long>(maximumQueueDelayMs),
+                              static_cast<unsigned long>(_droppedCount));
+            }
 #endif
             maximumQueueDelayMs = 0U;
             lastMetricsMs = nowMs;

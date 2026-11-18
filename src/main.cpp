@@ -444,7 +444,14 @@ void setup()
     }
     g_delayHal.waitMs(250U);
 
-    if (!g_logger.init(fortico::logging::DEVELOPMENT_MIN_LEVEL,
+#ifdef FORTICO_PRODUCTION_BUILD
+    constexpr fortico::logging::Level loggerMinLevel =
+        fortico::logging::PRODUCTION_MIN_LEVEL;
+#else
+    constexpr fortico::logging::Level loggerMinLevel =
+        fortico::logging::DEVELOPMENT_MIN_LEVEL;
+#endif
+    if (!g_logger.init(loggerMinLevel,
                        &g_logSink) || !g_logger.start()) {
         Serial.println(F("[BOOT][ERROR] Logger initialization failed"));
         return;

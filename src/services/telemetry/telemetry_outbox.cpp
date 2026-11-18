@@ -7,6 +7,8 @@
 #include <limits>
 #include <utility>
 
+#include "config/logging_config.h"
+
 #ifdef ESP32_TARGET
 #include <Arduino.h>
 #include <esp_timer.h>
@@ -615,7 +617,14 @@ OutboxResult TelemetryOutbox::enqueue(const char* topic, const uint8_t* payload,
 
     const uint64_t totalUs = monotonicMicroseconds() - totalStartUs;
 #ifdef ESP32_TARGET
-    if (totalUs > 300000U) {
+    static uint64_t lastTimingLogUs = 0U;
+    const uint64_t timingLogNowUs = monotonicMicroseconds();
+    if (totalUs > 300000U &&
+        (lastTimingLogUs == 0U ||
+         timingLogNowUs - lastTimingLogUs >=
+             static_cast<uint64_t>(logging::OUTBOX_TIMING_LOG_INTERVAL_MS) *
+                 1000U)) {
+        lastTimingLogUs = timingLogNowUs;
         Serial.printf("[OUTBOX][SLOW_ENQUEUE] total_us=%llu room_us=%llu metadata_us=%llu encode_us=%llu record_write_us=%llu record_verify_us=%llu record_rename_us=%llu result=%u\n",
                       static_cast<unsigned long long>(totalUs),
                       static_cast<unsigned long long>(makeRoomUs),

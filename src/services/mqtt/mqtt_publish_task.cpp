@@ -1,5 +1,6 @@
 #include "services/mqtt/mqtt_publish_task.h"
 
+#include "config/logging_config.h"
 #include "config/task_config.h"
 #include "app/connectivity_task/network_wait_policy.hpp"
 #include "core/diagnostics/task_runtime_diagnostics.h"
@@ -154,7 +155,8 @@ void MqttPublishTask::run()
     uint64_t lastEnqueueTraceMs = 0U;
     uint64_t lastPublishTraceMs = 0U;
     const auto traceDue = [](uint64_t& lastTraceMs, uint64_t nowMs) {
-        if (nowMs - lastTraceMs < 1000U) return false;
+        if (!logging::ENABLE_HOT_PATH_PERF_LOGS ||
+            nowMs - lastTraceMs < 1000U) return false;
         lastTraceMs = nowMs;
         return true;
     };
@@ -169,7 +171,7 @@ void MqttPublishTask::run()
         const uint64_t pollStartMs = utils::Timer::millis();
         const bool hasIncoming = _client.pollIncoming(incoming);
         const uint64_t pollDurationMs = utils::Timer::millis() - pollStartMs;
-        if (pollDurationMs >= 100U) {
+        if (logging::ENABLE_HOT_PATH_PERF_LOGS && pollDurationMs >= 100U) {
             Serial.printf("[MQTT][TRACE] pollIncoming duration=%llu result=%s\n",
                           static_cast<unsigned long long>(pollDurationMs),
                           hasIncoming ? "message" : "empty");
@@ -198,11 +200,13 @@ void MqttPublishTask::run()
             const OutboxResult beginResult = _outbox.begin();
             nowMs = utils::Timer::millis();
             _lastOutboxAttemptMs = nowMs;
-            _logger.info(logging::TAG_MQTT,
-                         "[OUTBOX][METRICS] op=begin callbacks=%lu pause_total_ms=%lu pause_max_ms=%lu",
-                         static_cast<unsigned long>(_outboxCooperationCount),
-                         static_cast<unsigned long>(_outboxPauseTotalMs),
-                         static_cast<unsigned long>(_outboxPauseMaxMs));
+            if (logging::ENABLE_HOT_PATH_PERF_LOGS) {
+                _logger.debug(logging::TAG_MQTT,
+                              "[OUTBOX][METRICS] op=begin callbacks=%lu pause_total_ms=%lu pause_max_ms=%lu",
+                              static_cast<unsigned long>(_outboxCooperationCount),
+                              static_cast<unsigned long>(_outboxPauseTotalMs),
+                              static_cast<unsigned long>(_outboxPauseMaxMs));
+            }
             if (traceOutbox) {
                 Serial.printf("[MQTT][TRACE] outbox.begin END duration=%llu result=%u\n",
                               static_cast<unsigned long long>(
@@ -246,11 +250,13 @@ void MqttPublishTask::run()
                 _pendingTelemetry.length, sequence);
             nowMs = utils::Timer::millis();
             _lastOutboxAttemptMs = nowMs;
-            _logger.info(logging::TAG_MQTT,
-                         "[OUTBOX][METRICS] op=enqueue callbacks=%lu pause_total_ms=%lu pause_max_ms=%lu",
-                         static_cast<unsigned long>(_outboxCooperationCount),
-                         static_cast<unsigned long>(_outboxPauseTotalMs),
-                         static_cast<unsigned long>(_outboxPauseMaxMs));
+            if (logging::ENABLE_HOT_PATH_PERF_LOGS) {
+                _logger.debug(logging::TAG_MQTT,
+                              "[OUTBOX][METRICS] op=enqueue callbacks=%lu pause_total_ms=%lu pause_max_ms=%lu",
+                              static_cast<unsigned long>(_outboxCooperationCount),
+                              static_cast<unsigned long>(_outboxPauseTotalMs),
+                              static_cast<unsigned long>(_outboxPauseMaxMs));
+            }
             if (traceEnqueue) {
                 Serial.printf("[MQTT][TRACE] outbox.enqueue END duration=%llu result=%u\n",
                               static_cast<unsigned long long>(
@@ -259,10 +265,10 @@ void MqttPublishTask::run()
             }
             checkpoint();
             if (enqueueResult == OutboxResult::OK) {
-                _logger.info(logging::TAG_MQTT,
-                             "[TELEMETRY][OUTBOX] persisted seq=%llu topic=%s",
-                             static_cast<unsigned long long>(sequence),
-                             _pendingTelemetry.topic);
+                _logger.debug(logging::TAG_MQTT,
+                              "[TELEMETRY][OUTBOX] persisted seq=%llu topic=%s",
+                              static_cast<unsigned long long>(sequence),
+                              _pendingTelemetry.topic);
                 _hasPendingTelemetry = false;
                 _pendingTelemetry = MqttPublishMessage{};
             } else {
@@ -289,8 +295,9 @@ void MqttPublishTask::run()
                 &MqttPublishTask::publishOutboxRecord, &context);
             const uint64_t replayDurationMs =
                 utils::Timer::millis() - replayStartMs;
-            if (replayResult != OutboxResult::EMPTY ||
-                replayDurationMs >= 100U) {
+            if (logging::ENABLE_HOT_PATH_PERF_LOGS &&
+                (replayResult != OutboxResult::EMPTY ||
+                 replayDurationMs >= 100U)) {
                 Serial.printf("[MQTT][TRACE] outbox.publishNext duration=%llu result=%u\n",
                               static_cast<unsigned long long>(
                                   replayDurationMs),
@@ -327,11 +334,11 @@ void MqttPublishTask::run()
                                      "[TELEMETRY][LATEST] newer state retained topic=%s",
                                      latest.topic);
                     }
-                    _logger.info(logging::TAG_MQTT,
-                                 "[TELEMETRY][LATEST] publish succeeded topic=%s duration_ms=%llu",
-                                 latest.topic,
-                                 static_cast<unsigned long long>(
-                                     latestPublishDurationMs));
+                    _logger.debug(logging::TAG_MQTT,
+                                  "[TELEMETRY][LATEST] publish succeeded topic=%s duration_ms=%llu",
+                                  latest.topic,
+                                  static_cast<unsigned long long>(
+                                      latestPublishDurationMs));
                 } else {
                     _logger.error(logging::TAG_MQTT,
                                   "[TELEMETRY][LATEST] publish failed; latest value retained topic=%s",
@@ -349,7 +356,8 @@ void MqttPublishTask::run()
             const bool hasRetry = _client.pollIncoming(retry);
             const uint64_t retryPollDurationMs =
                 utils::Timer::millis() - retryPollStartMs;
-            if (retryPollDurationMs >= 100U) {
+            if (logging::ENABLE_HOT_PATH_PERF_LOGS &&
+                retryPollDurationMs >= 100U) {
                 Serial.printf("[MQTT][TRACE] retry pollIncoming duration=%llu result=%s\n",
                               static_cast<unsigned long long>(
                                   retryPollDurationMs),
@@ -378,12 +386,14 @@ void MqttPublishTask::run()
         const uint64_t startMs = utils::Timer::millis();
         bool tracePublish =
             traceDue(lastPublishTraceMs, startMs);
-        if (tracePublish) {
+        if (tracePublish && logging::ENABLE_HOT_PATH_PERF_LOGS) {
             Serial.println(F("[MQTT][TRACE] client.publish START"));
         }
-        _logger.info(logging::TAG_MQTT,
-                     "[PERF][MQTT_TASK] publish START topic=%s",
-                     _pendingGeneral.topic);
+        if (logging::ENABLE_HOT_PATH_PERF_LOGS) {
+            _logger.debug(logging::TAG_MQTT,
+                          "[PERF][MQTT_TASK] publish START topic=%s",
+                          _pendingGeneral.topic);
+        }
         const bool published = _client.publish(
             _pendingGeneral.topic, _pendingGeneral.payload,
             _pendingGeneral.length);
@@ -395,10 +405,12 @@ void MqttPublishTask::run()
                           published ? "true" : "false");
         }
         checkpoint();
-        _logger.info(logging::TAG_MQTT,
-                     "[PERF][MQTT_TASK] publish END duration=%llu result=%s",
-                     static_cast<unsigned long long>(publishDurationMs),
-                     published ? "true" : "false");
+        if (logging::ENABLE_HOT_PATH_PERF_LOGS) {
+            _logger.debug(logging::TAG_MQTT,
+                          "[PERF][MQTT_TASK] publish END duration=%llu result=%s",
+                          static_cast<unsigned long long>(publishDurationMs),
+                          published ? "true" : "false");
+        }
         if (published) {
             _hasPendingGeneral = false;
             _pendingGeneral = MqttPublishMessage{};

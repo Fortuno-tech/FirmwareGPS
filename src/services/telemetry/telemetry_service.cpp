@@ -81,8 +81,10 @@ void TelemetryService::setPublishInterval(uint32_t intervalMs)
 bool TelemetryService::forcePublish()
 {
 	const uint64_t publishStartMs = utils::Timer::millis();
-	Serial.printf("[PERF][TELEMETRY] forcePublish START t=%llu\n",
-			  static_cast<unsigned long long>(publishStartMs));
+	if (logging::ENABLE_HOT_PATH_PERF_LOGS) {
+		Serial.printf("[PERF][TELEMETRY] forcePublish START t=%llu\n",
+				  static_cast<unsigned long long>(publishStartMs));
+	}
 	if (!_running) return false;
 	if (_gpsService != nullptr) _manager.setGps(_gpsService->data());
 	_manager.update();
@@ -99,27 +101,35 @@ bool TelemetryService::forcePublish()
 	if (_sink != nullptr) {
 		const uint64_t enqueueStartMs = utils::Timer::millis();
 		_lastEnqueueAttemptMs = enqueueStartMs;
-		Serial.printf("[PERF][MQTT_BUILD] handoff START t=%llu\n",
-				  static_cast<unsigned long long>(enqueueStartMs));
+		if (logging::ENABLE_HOT_PATH_PERF_LOGS) {
+			Serial.printf("[PERF][MQTT_BUILD] handoff START t=%llu\n",
+					  static_cast<unsigned long long>(enqueueStartMs));
+		}
 		const bool enqueued = _sink->publish(
 			_pendingPayload, std::strlen(_pendingPayload), true);
-		Serial.printf("[PERF][MQTT_BUILD] handoff END duration=%llu result=%s\n",
-				  static_cast<unsigned long long>(utils::Timer::millis() - enqueueStartMs),
-				  enqueued ? "true" : "false");
+		if (logging::ENABLE_HOT_PATH_PERF_LOGS) {
+			Serial.printf("[PERF][MQTT_BUILD] handoff END duration=%llu result=%s\n",
+					  static_cast<unsigned long long>(utils::Timer::millis() - enqueueStartMs),
+					  enqueued ? "true" : "false");
+		}
 		if (enqueued) {
 			_lastPublishMs = utils::Timer::millis();
 			_hasPendingPayload = false;
 		} else {
 			Serial.println("[TELEMETRY][ERROR] handoff queue rejected payload; retaining for retry");
 		}
-		Serial.printf("[PERF][TELEMETRY] forcePublish END duration=%llu result=%s\n",
-				  static_cast<unsigned long long>(utils::Timer::millis() - publishStartMs),
-				  enqueued ? "true" : "false");
+		if (logging::ENABLE_HOT_PATH_PERF_LOGS) {
+			Serial.printf("[PERF][TELEMETRY] forcePublish END duration=%llu result=%s\n",
+					  static_cast<unsigned long long>(utils::Timer::millis() - publishStartMs),
+					  enqueued ? "true" : "false");
+		}
 		return enqueued;
 	}
 	Serial.println("[TELEMETRY][ERROR] no telemetry sink; payload was not persisted");
-	Serial.printf("[PERF][TELEMETRY] forcePublish END duration=%llu result=false\n",
-			  static_cast<unsigned long long>(utils::Timer::millis() - publishStartMs));
+	if (logging::ENABLE_HOT_PATH_PERF_LOGS) {
+		Serial.printf("[PERF][TELEMETRY] forcePublish END duration=%llu result=false\n",
+				  static_cast<unsigned long long>(utils::Timer::millis() - publishStartMs));
+	}
 	return false;
 }
 
@@ -212,8 +222,8 @@ bool TelemetryService::enqueuePeriodicState(
 		return true;
 	}
 	if (_logger != nullptr) {
-		_logger->info(logging::TAG_TELEMETRY,
-					  "snapshot queued channel=%s state=%s", channel, signature);
+		_logger->debug(logging::TAG_TELEMETRY,
+					   "snapshot queued channel=%s state=%s", channel, signature);
 	}
 	return true;
 }

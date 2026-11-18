@@ -36,12 +36,17 @@ enum class Level : uint8_t {
 /// Niveau de log minimal émis vers la console série en production
 constexpr Level PRODUCTION_MIN_LEVEL = Level::LOG_WARN;
 
-/// Niveau de log minimal émis vers la console série en développement
-constexpr Level DEVELOPMENT_MIN_LEVEL = Level::LOG_DEBUG;
+/// Niveau normal en développement; passer à LOG_DEBUG pour le diagnostic détaillé
+constexpr Level DEVELOPMENT_MIN_LEVEL = Level::LOG_INFO;
 
-/// Traces tres frequentes des boucles SYSTEM/RFID/RTC. Desactivees par defaut
-/// pour garder le moniteur lisible; les erreurs et evenements restent actifs.
+/// Traces tres frequentes (boucles, MQTT, performances). Desactivees par defaut.
 constexpr bool ENABLE_HOT_PATH_PERF_LOGS = false;
+/// Echanges AT MQTT détaillés, réservés au diagnostic du modem.
+/// Pour les afficher, passer aussi DEVELOPMENT_MIN_LEVEL à LOG_DEBUG.
+constexpr bool ENABLE_MQTT_AT_TRACE_LOGS = false;
+constexpr uint32_t PERIODIC_STATUS_LOG_INTERVAL_MS = 30000U;
+constexpr uint32_t LOGGER_METRICS_INTERVAL_MS = 30000U;
+constexpr uint32_t OUTBOX_TIMING_LOG_INTERVAL_MS = 10000U;
 
 // ============================================================================
 // 2. Tags par module — cohérence avec la table des tâches (task_config.h)

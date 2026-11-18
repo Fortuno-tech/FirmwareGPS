@@ -1,5 +1,6 @@
 #include "app/system_controller/system_controller.hpp"
 #include "app/system_controller/remote_relay_policy.hpp"
+#include "config/logging_config.h"
 #include "config/project_config.h"
 #include "config/safety_config.h"
 
@@ -381,7 +382,8 @@ void SystemController::update()
 	_lastSdHealthy = sdHealthy;
 	_healthStateKnown = true;
 
-	if (utils::Timer::millis() - _lastHeartbeatMs >= 10000U) {
+	if (utils::Timer::millis() - _lastHeartbeatMs >=
+		logging::PERIODIC_STATUS_LOG_INTERVAL_MS) {
 		_logger.info(logging::TAG_SYSTEM_CONTROLLER,
 					 "heartbeat: controleur vivant, RFID=%s, SD=%s, suivi_actif=%s, cycles=%lu, uid=%lu, echecs=%lu",
 					 rfidHealthy ? "actif" : "indisponible",
@@ -539,7 +541,8 @@ void SystemController::logBatteryStatus()
 void SystemController::logFuelStatus()
 {
 	const uint64_t nowMs = utils::Timer::millis();
-	if (nowMs - _lastFuelLogMs < 10000U) return;
+	if (nowMs - _lastFuelLogMs <
+		logging::PERIODIC_STATUS_LOG_INTERVAL_MS) return;
 	_lastFuelLogMs = nowMs;
 
 	const types::FuelLevel level = _fuelManager.getLevel();
@@ -626,7 +629,8 @@ bool SystemController::failBoot(const char* message, constants::ErrorCode error)
 
 void SystemController::logGpsPosition()
 {
-	constexpr uint64_t gpsLogIntervalMs = 10000U;
+	constexpr uint64_t gpsLogIntervalMs =
+		logging::PERIODIC_STATUS_LOG_INTERVAL_MS;
 	constexpr uint64_t gpsStaleAfterMs = 25000U;
 	const uint64_t nowMs = utils::Timer::millis();
 	if (nowMs - _lastGpsLogMs < gpsLogIntervalMs) return;
@@ -635,7 +639,7 @@ void SystemController::logGpsPosition()
 	const types::GpsData gps = _gpsService.data();
 	if (!gps.hasLastFix) {
 		_logger.info(logging::TAG_TRACKING,
-					 "GPS (10s): attente fix, mode=%u satellites=%u HDOP=%.2f PDOP=%.2f",
+					 "GPS (30s): attente fix, mode=%u satellites=%u HDOP=%.2f PDOP=%.2f",
 					 static_cast<unsigned int>(gps.fixMode),
 					 static_cast<unsigned int>(gps.satellites), gps.hdop, gps.pdop);
 		return;
@@ -644,7 +648,7 @@ void SystemController::logGpsPosition()
 	const uint64_t ageMs = nowMs - gps.timestamp;
 	if (!gps.fixValid) {
 		_logger.info(logging::TAG_TRACKING,
-					 "GPS (10s): dernier fix expire, age=%llums lat=%.6f lon=%.6f alt=%.0fm sat=%u HDOP=%.1f PDOP=%.1f",
+					 "GPS (30s): dernier fix expire, age=%llums lat=%.6f lon=%.6f alt=%.0fm sat=%u HDOP=%.1f PDOP=%.1f",
 					 static_cast<unsigned long long>(ageMs), gps.latitude,
 					 gps.longitude, gps.altitudeMeters,
 					 static_cast<unsigned int>(gps.satellites), gps.hdop, gps.pdop);
@@ -652,7 +656,7 @@ void SystemController::logGpsPosition()
 	}
 	if (ageMs > gpsStaleAfterMs) {
 		_logger.info(logging::TAG_TRACKING,
-					 "GPS (10s): dernier fix connu, age=%llums lat=%.6f lon=%.6f alt=%.0fm vitesse=%.1fkm/h cap=%.0f sat=%u HDOP=%.1f PDOP=%.1f",
+					 "GPS (30s): dernier fix connu, age=%llums lat=%.6f lon=%.6f alt=%.0fm vitesse=%.1fkm/h cap=%.0f sat=%u HDOP=%.1f PDOP=%.1f",
 					 static_cast<unsigned long long>(ageMs), gps.latitude,
 					 gps.longitude, gps.altitudeMeters, gps.speedKmh,
 					 gps.headingDeg, static_cast<unsigned int>(gps.satellites),
@@ -661,7 +665,7 @@ void SystemController::logGpsPosition()
 	}
 
 	_logger.info(logging::TAG_TRACKING,
-				 "GPS (10s): fix=%u lat=%.6f lon=%.6f alt=%.0fm vitesse=%.1fkm/h cap=%.0f sat=%u HDOP=%.1f PDOP=%.1f",
+				 "GPS (30s): fix=%u lat=%.6f lon=%.6f alt=%.0fm vitesse=%.1fkm/h cap=%.0f sat=%u HDOP=%.1f PDOP=%.1f",
 				 static_cast<unsigned int>(gps.fixMode), gps.latitude,
 				 gps.longitude, gps.altitudeMeters, gps.speedKmh, gps.headingDeg,
 				 static_cast<unsigned int>(gps.satellites), gps.hdop, gps.pdop);

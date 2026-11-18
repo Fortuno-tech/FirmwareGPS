@@ -300,8 +300,10 @@ bool CellularMqttClient::publish(const char* topic, const void* payload,
                                  std::size_t length)
 {
     const uint64_t publishStartMs = utils::Timer::millis();
-    _logger.info(logging::TAG_MQTT, "[PERF][MQTT_MODEM] publish START t=%llu",
-                 static_cast<unsigned long long>(publishStartMs));
+    if (logging::ENABLE_HOT_PATH_PERF_LOGS) {
+        _logger.debug(logging::TAG_MQTT, "[PERF][MQTT_MODEM] publish START t=%llu",
+                      static_cast<unsigned long long>(publishStartMs));
+    }
     if (topic == nullptr || payload == nullptr || length == 0U) {
         _logger.error(logging::TAG_MQTT,
                       "[MQTT][ERROR] publish failed step=VALIDATION connected=%s",
@@ -340,16 +342,20 @@ bool CellularMqttClient::publish(const char* topic, const void* payload,
     std::snprintf(command, sizeof(command),
                   modem_mqtt::Commands::SET_TOPIC_LENGTH,
                   static_cast<unsigned int>(topicLength));
-    _logger.info(logging::TAG_MQTT, "[MQTT][AT] CMQTTTOPIC START command=%s", command);
+    if (logging::ENABLE_MQTT_AT_TRACE_LOGS) {
+        _logger.debug(logging::TAG_MQTT, "[MQTT][AT] CMQTTTOPIC START");
+    }
     if (!_modem.beginMqttInput(command, response, sizeof(response), 2000U)) {
         _logger.error(logging::TAG_MQTT,
                       "[MQTT][ERROR] publish failed step=CMQTTTOPIC response=%s", response);
         invalidateConnection("CMQTTTOPIC");
         return false;
     }
-    _logger.info(logging::TAG_MQTT, "[MQTT][AT] CMQTTTOPIC END result=true response=%s", response);
-    _logger.info(logging::TAG_MQTT, "[MQTT][AT] TOPIC WRITE START length=%u",
-                 static_cast<unsigned int>(topicLength));
+    if (logging::ENABLE_MQTT_AT_TRACE_LOGS) {
+        _logger.debug(logging::TAG_MQTT, "[MQTT][AT] CMQTTTOPIC complete");
+        _logger.debug(logging::TAG_MQTT, "[MQTT][AT] topic write length=%u",
+                      static_cast<unsigned int>(topicLength));
+    }
     if (!_modem.writeRaw(reinterpret_cast<const uint8_t*>(topic),
                          topicLength, response, sizeof(response), 2000U)) {
         _logger.error(logging::TAG_MQTT,
@@ -357,41 +363,56 @@ bool CellularMqttClient::publish(const char* topic, const void* payload,
         invalidateConnection("TOPIC_WRITE");
         return false;
     }
-    _logger.info(logging::TAG_MQTT, "[MQTT][AT] TOPIC WRITE END result=true response=%s", response);
+    if (logging::ENABLE_MQTT_AT_TRACE_LOGS) {
+        _logger.debug(logging::TAG_MQTT, "[MQTT][AT] topic write complete");
+    }
     std::snprintf(command, sizeof(command),
                   modem_mqtt::Commands::SET_PAYLOAD_LENGTH,
                   static_cast<unsigned int>(length));
-    _logger.info(logging::TAG_MQTT, "[MQTT][AT] CMQTTPAYLOAD START command=%s", command);
+    if (logging::ENABLE_MQTT_AT_TRACE_LOGS) {
+        _logger.debug(logging::TAG_MQTT, "[MQTT][AT] CMQTTPAYLOAD START");
+    }
     if (!_modem.beginMqttInput(command, response, sizeof(response), 2000U)) {
         _logger.error(logging::TAG_MQTT,
                       "[MQTT][ERROR] publish failed step=CMQTTPAYLOAD response=%s", response);
         invalidateConnection("CMQTTPAYLOAD");
         return false;
     }
-    _logger.info(logging::TAG_MQTT, "[MQTT][AT] CMQTTPAYLOAD PROMPT received response=%s", response);
+    if (logging::ENABLE_MQTT_AT_TRACE_LOGS) {
+        _logger.debug(logging::TAG_MQTT, "[MQTT][AT] CMQTTPAYLOAD prompt received");
+    }
     if (!_modem.writeRaw(static_cast<const uint8_t*>(payload), length,
                          response, sizeof(response), 5000U)) {
         _logger.error(logging::TAG_MQTT,
-                      "[MQTT][ERROR] publish failed step=PAYLOAD_WRITE length=%u response=%s",
-                      static_cast<unsigned int>(length), response);
+                      "[MQTT][ERROR] publish failed step=PAYLOAD_WRITE length=%u",
+                      static_cast<unsigned int>(length));
         invalidateConnection("PAYLOAD_WRITE");
         return false;
     }
-    _logger.info(logging::TAG_MQTT, "[MQTT][AT] PAYLOAD WRITE END result=true response=%s", response);
+    if (logging::ENABLE_MQTT_AT_TRACE_LOGS) {
+        _logger.debug(logging::TAG_MQTT, "[MQTT][AT] payload write complete length=%u",
+                      static_cast<unsigned int>(length));
+    }
     std::snprintf(command, sizeof(command), modem_mqtt::Commands::PUBLISH,
                   modem_mqtt::Commands::PUBLISH_QOS,
                   modem_mqtt::Commands::PUBLISH_TIMEOUT_SECONDS);
-    _logger.info(logging::TAG_MQTT, "[MQTT][AT] CMQTTPUB START command=%s", command);
+    if (logging::ENABLE_MQTT_AT_TRACE_LOGS) {
+        _logger.debug(logging::TAG_MQTT, "[MQTT][AT] CMQTTPUB START");
+    }
     const bool published = _modem.sendMqttCommand(command, "+CMQTTPUB: 0,0",
                                                    response, sizeof(response),
                                                    60000U);
-    _logger.info(logging::TAG_MQTT, "[MQTT][AT] CMQTTPUB RESULT response=%s result=%s",
-                     response, published ? "true" : "false");
-    _logger.info(logging::TAG_MQTT, "[MQTT][AT] CMQTTPUB END result=%s",
-                 published ? "true" : "false");
-    _logger.info(logging::TAG_MQTT, "[PERF][MQTT_MODEM] publish END duration=%llu result=%s",
-                 static_cast<unsigned long long>(utils::Timer::millis() - publishStartMs),
-                 published ? "true" : "false");
+    if (logging::ENABLE_MQTT_AT_TRACE_LOGS) {
+        _logger.debug(logging::TAG_MQTT, "[MQTT][AT] CMQTTPUB result=%s",
+                      published ? "success" : "failure");
+    }
+    if (logging::ENABLE_HOT_PATH_PERF_LOGS) {
+        _logger.debug(logging::TAG_MQTT,
+                      "[PERF][MQTT_MODEM] publish END duration=%llu result=%s",
+                      static_cast<unsigned long long>(
+                          utils::Timer::millis() - publishStartMs),
+                      published ? "true" : "false");
+    }
     if (!published) {
         logMqttFailure("CMQTTPUB", response, "+CMQTTPUB:");
         invalidateConnection("CMQTTPUB");
