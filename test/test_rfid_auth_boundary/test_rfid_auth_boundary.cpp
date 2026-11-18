@@ -54,7 +54,7 @@ void seedLegacySharedBadge(test::MockNvsDriver& nvs,
     nvs.close();
 }
 
-void testUnenrolledAndLegacySharedBadgesAreDeniedAtAuthenticationBoundary()
+void testStoredLegacySharedBadgeRemainsAuthorizedAtAuthenticationBoundary()
 {
     test::MockNvsDriver nvs;
     TestBadgeHasher hasher;
@@ -62,16 +62,15 @@ void testUnenrolledAndLegacySharedBadgesAreDeniedAtAuthenticationBoundary()
 
     services::StorageService storage(nvs, hasher);
     TEST_ASSERT_TRUE(storage.start());
-    TEST_ASSERT_FALSE(storage.isBadgeAuthorized("91:51:E2:06"));
+    TEST_ASSERT_TRUE(storage.isBadgeAuthorized("91:51:E2:06"));
 
     managers::AuthenticationManager authentication;
     authentication.setCredentialStore(&storage);
     authentication.init();
-    TEST_ASSERT_FALSE(authentication.authenticate("91:51:E2:06", 1U));
-    TEST_ASSERT_EQUAL(types::AuthState::UNAUTHENTICATED,
+    TEST_ASSERT_TRUE(authentication.authenticate("91:51:E2:06", 1U));
+    TEST_ASSERT_EQUAL(types::AuthState::AUTHENTICATED,
                       authentication.state());
-    TEST_ASSERT_EQUAL(types::AuthenticationResult::UNKNOWN_CARD,
-                      authentication.decision().result);
+    authentication.reset();
     TEST_ASSERT_FALSE(authentication.authenticate("12:34:56:78", 2U));
     TEST_ASSERT_EQUAL(types::AuthState::UNAUTHENTICATED,
                       authentication.state());
@@ -107,7 +106,7 @@ void tearDown() {}
 int main()
 {
     UNITY_BEGIN();
-    RUN_TEST(testUnenrolledAndLegacySharedBadgesAreDeniedAtAuthenticationBoundary);
+    RUN_TEST(testStoredLegacySharedBadgeRemainsAuthorizedAtAuthenticationBoundary);
     RUN_TEST(testIndividuallyAddedBadgeIsAcceptedAndRemovalDeniesIt);
     return UNITY_END();
 }

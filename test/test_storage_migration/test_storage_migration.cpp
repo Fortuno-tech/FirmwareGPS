@@ -63,7 +63,7 @@ void seedLegacyWhitelist(test::MockNvsDriver& nvs,
     nvs.close();
 }
 
-void testLegacyFormatMigratesAndRemovesSharedBadge()
+void testLegacyFormatMigratesAndPreservesStoredBadges()
 {
     test::MockNvsDriver nvs;
     TestBadgeHasher hasher;
@@ -71,7 +71,7 @@ void testLegacyFormatMigratesAndRemovesSharedBadge()
     services::StorageService storage(nvs, hasher, nullptr, true);
 
     TEST_ASSERT_TRUE(storage.start());
-    TEST_ASSERT_FALSE(storage.isBadgeAuthorized("91:51:E2:06"));
+    TEST_ASSERT_TRUE(storage.isBadgeAuthorized("91:51:E2:06"));
     TEST_ASSERT_TRUE(storage.isBadgeAuthorized("badge-new"));
 
     TestVersionedBadgeWhitelist versioned{};
@@ -83,7 +83,7 @@ void testLegacyFormatMigratesAndRemovesSharedBadge()
                              versioned.magic);
     TEST_ASSERT_EQUAL_UINT16(security::NVS_RFID_WHITELIST_VERSION,
                              versioned.version);
-    TEST_ASSERT_EQUAL_UINT16(1U, versioned.count);
+    TEST_ASSERT_EQUAL_UINT16(2U, versioned.count);
 }
 
 void testVersionedFormatSurvivesRepeatedMigration()
@@ -97,7 +97,7 @@ void testVersionedFormatSurvivesRepeatedMigration()
     firstBoot.stop();
     services::StorageService secondBoot(nvs, hasher, nullptr, true);
     TEST_ASSERT_TRUE(secondBoot.start());
-    TEST_ASSERT_FALSE(secondBoot.isBadgeAuthorized("91:51:E2:06"));
+    TEST_ASSERT_TRUE(secondBoot.isBadgeAuthorized("91:51:E2:06"));
     TEST_ASSERT_TRUE(secondBoot.isBadgeAuthorized("badge-new"));
 }
 
@@ -141,7 +141,7 @@ void testMigrationDisabledByDefaultPreservesLegacyFormat()
 
     TEST_ASSERT_FALSE(security::NVS_BADGE_MIGRATION_ENABLED);
     TEST_ASSERT_TRUE(storage.start());
-    TEST_ASSERT_FALSE(storage.isBadgeAuthorized("91:51:E2:06"));
+    TEST_ASSERT_TRUE(storage.isBadgeAuthorized("91:51:E2:06"));
     TEST_ASSERT_TRUE(storage.isBadgeAuthorized("badge-new"));
 
     uint8_t legacy[sizeof(uint32_t) +
@@ -153,7 +153,21 @@ void testMigrationDisabledByDefaultPreservesLegacyFormat()
     nvs.close();
     uint32_t count = 0U;
     std::memcpy(&count, legacy, sizeof(count));
-    TEST_ASSERT_EQUAL_UINT32(1U, count);
+    TEST_ASSERT_EQUAL_UINT32(2U, count);
+}
+
+void testAddedSharedBadgeSurvivesRestart()
+{
+    test::MockNvsDriver nvs;
+    TestBadgeHasher hasher;
+    services::StorageService firstBoot(nvs, hasher);
+    TEST_ASSERT_TRUE(firstBoot.start());
+    TEST_ASSERT_TRUE(firstBoot.addBadge("91:51:E2:06"));
+    firstBoot.stop();
+
+    services::StorageService secondBoot(nvs, hasher);
+    TEST_ASSERT_TRUE(secondBoot.start());
+    TEST_ASSERT_TRUE(secondBoot.isBadgeAuthorized("91:51:E2:06"));
 }
 
 }  // namespace
@@ -164,10 +178,11 @@ void tearDown() {}
 int main()
 {
     UNITY_BEGIN();
-    RUN_TEST(testLegacyFormatMigratesAndRemovesSharedBadge);
+    RUN_TEST(testLegacyFormatMigratesAndPreservesStoredBadges);
     RUN_TEST(testVersionedFormatSurvivesRepeatedMigration);
     RUN_TEST(testNewFormatLoadsWithoutRewritingOrAddingBadges);
     RUN_TEST(testEmptyNvsRemainsWithoutAuthorizedBadges);
     RUN_TEST(testMigrationDisabledByDefaultPreservesLegacyFormat);
+    RUN_TEST(testAddedSharedBadgeSurvivesRestart);
     return UNITY_END();
 }

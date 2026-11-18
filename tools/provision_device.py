@@ -2,8 +2,9 @@
 """
 tools/provision_device.py — Fortico Device Provisioning CLI Tool
 
-Receives a root key (AES-256-GCM) from an approved vault and OTA Ed25519 public key,
-device ID, and MQTT credentials, then sends them to ESP32 via Serial interface.
+Receives a device root key (used by firmware for AES-256-GCM and command HMAC)
+from an approved vault, plus an OTA Ed25519 public key, device ID, and MQTT
+credentials, then sends them to ESP32 via the serial interface.
 When --modem-port is supplied, it also provisions the public HiveMQ CA directly
 into the SIM7600 certificate store before sending the ESP32 NVS payload.
 
@@ -11,11 +12,13 @@ Usage:
     python tools/provision_device.py --port COM6 --device-id DEVICE_ID
         --vehicle-id VEHICLE_ID --mqtt-user USER --ota-pubkey HEX [options]
 
-Root key and MQTT password are requested interactively and are never accepted
+Root key and MQTT password are read from FORTICO_ROOT_KEY (or HMAC_KEY) and
+MQTT_PASSWORD, respectively, or requested interactively. They are never accepted
 as command-line arguments.
 """
 
 import argparse
+import os
 import sys
 import time
 from getpass import getpass
@@ -28,8 +31,30 @@ try:
 except ImportError:
     serial = None
 
+
+def read_secret(environment_names, prompt):
+    for name in environment_names:
+        value = os.environ.get(name)
+        if value:
+            return value
+    if not sys.stdin.isatty():
+        names = " or ".join(environment_names)
+        print(
+            f"Error: set {names} or run this command in an interactive terminal.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    return getpass(prompt)
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Fortico ESP32 Provisioning Tool")
+    parser = argparse.ArgumentParser(
+        description="Fortico ESP32 Provisioning Tool",
+        epilog=(
+            "Secrets are read from FORTICO_ROOT_KEY (or HMAC_KEY) and "
+            "MQTT_PASSWORD, or prompted securely; never pass them as arguments."
+        ),
+    )
     parser.add_argument("--port", required=True, help="Serial port (e.g. COM6 or /dev/ttyUSB0)")
     parser.add_argument("--baud", type=int, default=115200, help="Baud rate (default: 115200)")
     parser.add_argument("--device-id", required=True, help="Unique hardware device ID")
@@ -56,17 +81,6 @@ def main():
         help="Explicitly replace an existing hivemq-ca.pem on the SIM7600",
     )
     parser.add_argument(
-        "--root-key",
-        default="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-        help="Device root key (64 hex characters). Default: development test key",
-    )
-    parser.add_argument(
-        "--mqtt-pass",
-        default="fortico_firmware_06",
-        help="MQTT password. Default: fortico_firmware_06",
-    )
-
-    parser.add_argument(
         "--skip-cert",
         action="store_true",
         help="Skip SIM7600 certificate provisioning (NVS credentials only)",
@@ -74,20 +88,11 @@ def main():
 
     args = parser.parse_args()
 
-    root_key = args.root_key
-    mqtt_password = args.mqtt_pass
-
-    if not root_key:
-        if not sys.stdin.isatty():
-            print("Error: interactive secure input is required when --root-key is omitted.", file=sys.stderr)
-            sys.exit(1)
-        root_key = getpass("Device root key (64 hex characters, from approved vault): ")
-
-    if not mqtt_password:
-        if not sys.stdin.isatty():
-            print("Error: interactive secure input is required when --mqtt-pass is omitted.", file=sys.stderr)
-            sys.exit(1)
-        mqtt_password = getpass("MQTT password: ")
+    root_key = read_secret(
+        ("FORTICO_ROOT_KEY", "HMAC_KEY"),
+        "Device root key (64 hex characters, from approved vault): ",
+    )
+    mqtt_password = read_secret(("MQTT_PASSWORD",), "MQTT password: ")
 
     ota_pubkey = args.ota_pubkey
     mqtt_client_id = args.mqtt_client_id or args.device_id

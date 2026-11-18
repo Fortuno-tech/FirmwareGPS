@@ -114,8 +114,29 @@ def create_app(
     @app.get("/api/status", dependencies=[Depends(authorize)])
     def get_status() -> dict[str, Any]:
         runtime = runtime_or_error()
+        mqtt_status = (
+            runtime.mqtt.status
+            if runtime.mqtt is not None
+            else {
+                "connected": False,
+                "subscriptions_ready": False,
+                "subscriptions": [],
+                "last_error": None,
+                "received_count": 0,
+                "last_message_at": None,
+            }
+        )
         return {
-            "mqtt_connected": runtime.mqtt.connected if runtime.mqtt else False,
+            "mqtt_connected": mqtt_status["connected"],
+            "mqtt_subscriptions_ready": mqtt_status["subscriptions_ready"],
+            "mqtt_subscriptions": mqtt_status["subscriptions"],
+            "mqtt_last_error": mqtt_status["last_error"],
+            "mqtt_received_count": mqtt_status["received_count"],
+            "mqtt_last_message_at": mqtt_status["last_message_at"],
+            "mqtt_host": runtime.config.host,
+            "mqtt_port": runtime.config.port,
+            "mqtt_tls": runtime.config.tls,
+            "command_topic": f"fleet/{runtime.config.vehicle_id}/cmd",
             "device_id": runtime.config.device_id,
             "vehicle_id": runtime.config.vehicle_id,
         }

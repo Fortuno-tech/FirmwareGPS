@@ -4,14 +4,21 @@ import asyncio
 import hashlib
 import hmac
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
 
 from tools.backend_sim.api import create_app
 from tools.backend_sim.database import BackendDatabase
+from tools.backend_sim.mqtt_backend import (
+    MqttBackendClient,
+    expected_subscription_topics,
+    parse_inbound_payload,
+)
 from tools.backend_sim.simulator import BrokerConfig
 
 
@@ -92,6 +99,34 @@ class BackendDatabaseTests(unittest.TestCase):
             assert command is not None
             self.assertEqual(command["status"], "EXECUTED_FAILURE")
 
+    def test_inbound_events_keep_identity_diagnostics_and_raw_invalid_payloads(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = BackendDatabase(Path(directory) / "backend.sqlite3")
+            mismatched, diagnostic = parse_inbound_payload(
+                b'{"deviceId":"OTHER","vehicleId":"VEH001","event":"test"}',
+                "DEVICE-1",
+                "VEH001",
+            )
+            self.assertEqual(mismatched["deviceId"], "OTHER")
+            self.assertIn("deviceId does not match", diagnostic or "")
+            database.record_event(
+                "fleet/VEH001/status", mismatched, diagnostic
+            )
+
+            invalid, invalid_diagnostic = parse_inbound_payload(
+                b"\xffnot-json", "DEVICE-1", "VEH001"
+            )
+            self.assertEqual(invalid["_rawPayload"], "\ufffdnot-json")
+            self.assertEqual(invalid_diagnostic, "Payload is not valid JSON")
+            database.record_event(
+                "fleet/VEH001/status", invalid, invalid_diagnostic
+            )
+
+            events = database.list_events()
+            self.assertEqual(len(events), 2)
+            self.assertIn("deviceId does not match", events[1]["diagnostic"])
+            self.assertEqual(events[0]["payload"]["_rawPayload"], "\ufffdnot-json")
+
 
 class BackendApiTests(unittest.TestCase):
     def test_api_requires_key_and_checks_command_confirmation(self) -> None:
@@ -119,6 +154,13 @@ class BackendApiTests(unittest.TestCase):
                         )
                         self.assertEqual(response.status_code, 200)
                         self.assertFalse(response.json()["mqtt_connected"])
+                        self.assertFalse(
+                            response.json()["mqtt_subscriptions_ready"]
+                        )
+                        self.assertEqual(
+                            response.json()["command_topic"],
+                            "fleet/VEH001/cmd",
+                        )
 
                         relay_command = await client.post(
                             "/api/commands",
@@ -201,6 +243,67 @@ class BackendApiTests(unittest.TestCase):
         FakeMqtt.instances.clear()
         with patch("tools.backend_sim.api.MqttBackendClient", FakeMqtt):
             asyncio.run(run())
+
+
+class MqttMonitoringTests(unittest.TestCase):
+    def test_subscribes_to_every_current_firmware_output_topic(self) -> None:
+        self.assertEqual(
+            expected_subscription_topics("VEH001"),
+            (
+                "fleet/VEH001/cmd/ack",
+                "fleet/VEH001/engine",
+                "fleet/VEH001/telemetry",
+                "fleet/VEH001/gps",
+                "fleet/VEH001/fuel",
+                "fleet/VEH001/battery",
+                "fleet/VEH001/button",
+                "fleet/VEH001/rfid",
+                "fleet/VEH001/alarm",
+                "fleet/VEH001/status",
+            ),
+        )
+
+    def test_subscription_status_waits_for_broker_grants(self) -> None:
+        class FakeBroker:
+            def __init__(self) -> None:
+                self.requested_topics = []
+
+            def subscribe(self, topics):
+                self.requested_topics = topics
+                return 0, 42
+
+            def is_connected(self) -> bool:
+                return True
+
+        backend = object.__new__(MqttBackendClient)
+        backend._mqtt = SimpleNamespace(MQTT_ERR_SUCCESS=0)
+        backend._config = test_config()
+        backend._expected_topics = expected_subscription_topics("VEH001")
+        backend._state_lock = threading.Lock()
+        backend._subscription_status = {
+            topic: "not_connected" for topic in backend._expected_topics
+        }
+        backend._pending_subscriptions = {}
+        backend._last_error = None
+        backend._received_count = 0
+        backend._last_message_at = None
+        backend._client = FakeBroker()
+
+        backend._on_connect(backend._client, None, None, 0, None)
+        self.assertEqual(
+            backend._client.requested_topics,
+            [(topic, 1) for topic in backend._expected_topics],
+        )
+        self.assertFalse(backend.status["subscriptions_ready"])
+
+        backend._on_subscribe(
+            None,
+            None,
+            42,
+            [0] * len(backend._expected_topics),
+            None,
+        )
+        self.assertTrue(backend.status["subscriptions_ready"])
 
 
 if __name__ == "__main__":

@@ -39,10 +39,21 @@ class BackendDatabase:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     topic TEXT NOT NULL,
                     payload TEXT NOT NULL,
-                    received_at REAL NOT NULL
+                    received_at REAL NOT NULL,
+                    diagnostic TEXT
                 );
                 """
             )
+            event_columns = {
+                row["name"]
+                for row in connection.execute(
+                    "PRAGMA table_info(inbound_events)"
+                ).fetchall()
+            }
+            if "diagnostic" not in event_columns:
+                connection.execute(
+                    "ALTER TABLE inbound_events ADD COLUMN diagnostic TEXT"
+                )
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -123,13 +134,18 @@ class BackendDatabase:
                 (status, error, time.time(), command_id),
             )
 
-    def record_event(self, topic: str, payload: dict[str, Any]) -> None:
+    def record_event(
+        self, topic: str, payload: dict[str, Any], diagnostic: str | None = None
+    ) -> None:
         now = time.time()
         encoded = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
         with self._connect() as connection:
             connection.execute(
-                "INSERT INTO inbound_events (topic, payload, received_at) VALUES (?, ?, ?)",
-                (topic, encoded, now),
+                """
+                INSERT INTO inbound_events (topic, payload, received_at, diagnostic)
+                VALUES (?, ?, ?, ?)
+                """,
+                (topic, encoded, now, diagnostic),
             )
             command_id = payload.get("id")
             if not isinstance(command_id, str):
@@ -195,6 +211,7 @@ class BackendDatabase:
                 "topic": row["topic"],
                 "payload": json.loads(row["payload"]),
                 "received_at": row["received_at"],
+                "diagnostic": row["diagnostic"],
             }
             for row in rows
         ]

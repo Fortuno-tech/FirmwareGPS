@@ -101,8 +101,10 @@ root-key HMAC and anti-replay sequence as other commands; backend authorization
 and broker ACLs must therefore restrict who may issue them. Successful
 commands are applied to the hashed NVS allowlist before a positive receipt ACK.
 Badge-specific errors distinguish duplicates, capacity exhaustion, missing
-badges, and storage failures. The known legacy shared UID is removed from the
-stored allowlist during storage startup.
+badges, and storage failures. Startup preserves all stored badges, including
+the legacy UID `91:51:E2:06`; it is not seeded into an empty allowlist. Remove
+it explicitly through the badge-removal command if it should no longer be
+trusted.
 Removing a badge also clears the current local authentication, so the driver
 must present an authorized badge again before engine-on authorization is
 available.

@@ -3,14 +3,21 @@
 ## First local backend (API + SQLite + web interface)
 
 The package also provides a small single-device backend. It publishes signed
-commands, stores command history and received MQTT messages in SQLite, and
-serves a web page at `http://127.0.0.1:8000/`. Keep it bound to localhost for
-this first version; it has no user-management or production deployment layer.
+commands, subscribes to every currently published firmware channel, stores
+command history and received MQTT messages in SQLite, and serves a web page at
+`http://127.0.0.1:8000/`. The page shows broker connection and per-topic
+subscription status, command receipts, execution results, and inbound payloads.
+Keep it bound to localhost for this first version; it has no user-management
+or production deployment layer.
+
+Run the following PowerShell commands from the repository root. If the prompt
+is currently in `tools\backend_sim`, first run `Set-Location ..\..`.
 
 Install the dependencies:
 
 ```powershell
-python -m pip install -r tools\backend_sim\requirements.txt
+if (-not (Test-Path .venv\Scripts\python.exe)) { python -m venv .venv }
+.\.venv\Scripts\python.exe -m pip install -r tools\backend_sim\requirements.txt
 ```
 
 Configure a test broker and the identity/key matching a test device. `HMAC_KEY`
@@ -25,10 +32,10 @@ $env:DEVICE_ID = "DEVICE-1"
 $env:VEHICLE_ID = "VEH001"
 $env:HMAC_KEY = "<64-hex-character test key>"
 $env:COMMAND_SEQUENCE = "1"
-$env:BACKEND_API_TOKEN = (python -c "import secrets; print(secrets.token_urlsafe(32))").Trim()
+$env:BACKEND_API_TOKEN = (.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32))").Trim()
 $env:BACKEND_API_TOKEN
 $env:BACKEND_DATABASE = "tools\backend_sim\backend.sqlite3"
-python -m uvicorn tools.backend_sim.api:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn tools.backend_sim.api:app --host 127.0.0.1 --port 8000
 ```
 
 Open `http://127.0.0.1:8000/` and paste the API token into the connection
@@ -45,7 +52,13 @@ The API uses `X-API-Key` authentication:
 | `POST` | `/api/commands` | Sign, persist, and publish a command |
 | `GET` | `/api/commands` | Recent command history |
 | `GET` | `/api/commands/{id}` | Command receipt/execution state |
-| `GET` | `/api/events` | Recent ACK, engine, and telemetry messages |
+| `GET` | `/api/events` | Recent messages from every subscribed firmware channel |
+
+`GET /api/status` also reports the exact command topic, expected output-topic
+subscriptions, HiveMQ connection settings (never credentials), subscription
+grant/rejection states, and the number/time of received messages. Inbound
+messages with invalid JSON or unexpected device identity are retained with a
+diagnostic instead of being silently discarded.
 
 `COMMAND_SEQUENCE` sets the first sequence only when the SQLite database is
 new. Thereafter the sequence is persisted and incremented before publishing.
@@ -62,17 +75,19 @@ operational backups, and monitoring.
 
 ## Simulator
 
-This Python 3 tool publishes non-retained QoS 1 commands on
-`fleet/<VEHICLE_ID>/cmd`, signs them with the contract's HMAC-SHA256 canonical
-input, and listens on `cmd/ack`, `engine`, and `telemetry`. Telemetry deliveries
-are deduplicated in-process using exactly `(deviceId, outboxSeq)`.
+This Python 3 command-line scenario tool publishes non-retained QoS 1 commands
+on `fleet/<VEHICLE_ID>/cmd`, signs them with the contract's HMAC-SHA256
+canonical input, and listens for `cmd/ack`, `engine`, and `telemetry`. The API
+backend above subscribes to every current firmware output channel. Telemetry
+deliveries in the CLI simulator are deduplicated in-process using exactly
+`(deviceId, outboxSeq)`.
 
 ## Configure
 
 Install the requirements (the MQTT-only simulator itself needs just `paho-mqtt`):
 
 ```powershell
-python -m pip install -r tools\backend_sim\requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r tools\backend_sim\requirements.txt
 ```
 
 Set the broker and test identity from the shell. `HMAC_TEST_KEY` must be a
@@ -105,40 +120,95 @@ use the configuration above, then attach the simulator and a test device to the
 same broker:
 
 ```powershell
-python -m tools.backend_sim --scenario valid
+.\.venv\Scripts\python.exe -m tools.backend_sim --scenario valid
 ```
 
 The simulator publishes only after all three response subscriptions are active.
 Ensure the device is online and accepts commands for the configured vehicle ID.
 
-## HiveMQ Cloud
+## Current firmware and HiveMQ Cloud
 
-Use the cluster hostname from HiveMQ Cloud, its TLS listener, and a dedicated
-test account:
+The firmware subscribes only to `fleet/<vehicleId>/cmd` (QoS 1, non-retained).
+It accepts signed JSON commands; publishing plain text or unsigned JSON will
+not execute them. The backend publishes to this exact topic and listens on all
+currently published device channels:
+`cmd/ack`, `engine`, `telemetry`, `gps`, `fuel`, `battery`, `button`, `rfid`,
+`alarm`, and `status`.
+
+The most recent firmware log supplied for this project reports these provisioned
+identities:
+
+```text
+vehicleId = FORTICO_Firmware
+deviceId  = FORTICO_fleet
+```
+
+Use the values actually printed by the device at boot; the provisioned values
+override firmware defaults. The backend `HMAC_KEY` must be the same 32-byte
+root key provisioned on that device, encoded as 64 hex characters. Do not put
+the production key in source control. The initial `COMMAND_SEQUENCE` must be
+greater than the device's last accepted command sequence; SQLite then persists
+and increments it.
+
+Configure a dedicated HiveMQ Cloud test user with permissions for the command
+topic and all output topics. The device user needs to subscribe to
+`fleet/FORTICO_Firmware/cmd` and publish its channels; the backend user needs
+to publish to `fleet/FORTICO_Firmware/cmd` and subscribe to the explicit output
+topics listed above. Avoid granting the backend a wildcard subscription that
+also includes `/cmd`, so it does not display its own command publications as
+device messages.
+Restrict these permissions to the test device where possible.
+
+Set the cluster hostname, TLS listener, and dedicated test account in the
+PowerShell session (run from the repository root; replace placeholders
+locally and do not commit credentials):
 
 ```powershell
-$env:MQTT_HOST = "<cluster-host>"
+$env:MQTT_HOST = "<exact cluster hostname from HiveMQ Cloud>"
 $env:MQTT_PORT = "8883"
 $env:MQTT_TLS = "true"
 $env:MQTT_USERNAME = "<test-account>"
 $env:MQTT_PASSWORD = "<test-password>"
-python -m tools.backend_sim --scenario valid
+$env:VEHICLE_ID = "FORTICO_Firmware"
+$env:DEVICE_ID = "FORTICO_fleet"
+$env:HMAC_KEY = "<64-hex-character test-device root key>"
+$env:COMMAND_SEQUENCE = "100000" # Replace with a number greater than the device's last accepted sequence
+$env:BACKEND_API_TOKEN = (.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32))").Trim()
+$env:BACKEND_API_TOKEN
+$env:BACKEND_DATABASE = "tools\backend_sim\backend.sqlite3"
+.\.venv\Scripts\python.exe -m uvicorn tools.backend_sim.api:app --host 127.0.0.1 --port 8000
 ```
 
 If the cluster requires a non-system CA bundle, set `MQTT_TLS_CA_CERT` to the
 PEM file. Do not disable certificate verification.
+Open `http://127.0.0.1:8000/`, enter the API token displayed by the
+`$env:BACKEND_API_TOKEN` command, and wait until the output-topic subscriptions show
+`subscribed`. Start with `GET_STATUS`; use relay commands only on a safe test
+vehicle. An MQTT PUBACK means HiveMQ accepted the publication, not that the
+firmware received or executed it. Confirm the separate device ACK and
+`command_execution` event in the dashboard.
+
+If the firmware log still contains repeated
+`[SIM7600][SLOW_AT] ... command=AT` and
+`initialisation modem echouee`, it has not reached MQTT: no backend configuration
+can deliver commands until the modem answers AT and the firmware connects to
+HiveMQ. If the device is online but no ACK appears, check the exact vehicle
+topic, HiveMQ ACLs, the device root key, the device ID, and a sequence higher
+than the device's persisted sequence. A `RECEIVED_REJECTED` ACK in the UI means
+the MQTT delivery worked; inspect its `error` field for the firmware rejection
+reason.
 
 ## Scenarios
 
 ```powershell
-python -m tools.backend_sim --scenario valid
-python -m tools.backend_sim --scenario replay
-python -m tools.backend_sim --scenario expired
-python -m tools.backend_sim --scenario invalid_signature
-python -m tools.backend_sim --scenario unauthorized_action
-python -m tools.backend_sim --scenario decreasing_sequence
-python -m tools.backend_sim --scenario kill_no_valid_gps
-python -m tools.backend_sim --scenario all
+.\.venv\Scripts\python.exe -m tools.backend_sim --scenario valid
+.\.venv\Scripts\python.exe -m tools.backend_sim --scenario replay
+.\.venv\Scripts\python.exe -m tools.backend_sim --scenario expired
+.\.venv\Scripts\python.exe -m tools.backend_sim --scenario invalid_signature
+.\.venv\Scripts\python.exe -m tools.backend_sim --scenario unauthorized_action
+.\.venv\Scripts\python.exe -m tools.backend_sim --scenario decreasing_sequence
+.\.venv\Scripts\python.exe -m tools.backend_sim --scenario kill_no_valid_gps
+.\.venv\Scripts\python.exe -m tools.backend_sim --scenario all
 ```
 
 The scenarios expect these receipt outcomes from the contract:
@@ -172,5 +242,5 @@ persistent production backend.
 No broker is needed:
 
 ```powershell
-python -m unittest discover -s tools\backend_sim\tests -v
+.\.venv\Scripts\python.exe -m unittest discover -s tools\backend_sim\tests -v
 ```

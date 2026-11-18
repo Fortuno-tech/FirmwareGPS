@@ -38,6 +38,8 @@
       <span id="connection" class="status">Non connecté</span>
     </form>
     <p id="identity" class="muted"></p>
+    <p id="broker-details" class="muted"></p>
+    <pre id="subscriptions" class="muted">Abonnements non chargés.</pre>
     <p id="message" role="status"></p>
   </section>
 
@@ -115,7 +117,18 @@
         api("/api/commands?limit=30"),
         api("/api/events?limit=30")
       ]);
-      document.getElementById("connection").textContent = status.mqtt_connected ? "MQTT connecté" : "MQTT déconnecté";
+      document.getElementById("connection").textContent = !status.mqtt_connected
+        ? "MQTT déconnecté"
+        : status.mqtt_subscriptions_ready
+          ? "MQTT connecté — abonnements confirmés"
+          : "MQTT connecté — abonnements incomplets";
+      document.getElementById("broker-details").textContent =
+        `Broker ${status.mqtt_host}:${status.mqtt_port} (TLS ${status.mqtt_tls ? "activé" : "désactivé"}) — ` +
+        `commande: ${status.command_topic} — messages reçus: ${status.mqtt_received_count}` +
+        (status.mqtt_last_error ? ` — erreur: ${status.mqtt_last_error}` : "");
+      document.getElementById("subscriptions").textContent =
+        status.mqtt_subscriptions.map(item => `${item.status.padEnd(16)} ${item.topic}`).join("\n") ||
+        "Aucun abonnement actif.";
       document.getElementById("send").disabled = !status.mqtt_connected;
       const body = document.getElementById("commands");
       body.replaceChildren();
@@ -137,7 +150,8 @@
         body.appendChild(row);
       }
       document.getElementById("events").textContent = events
-        .map(event => `${new Date(event.received_at * 1000).toLocaleString()} ${event.topic}\n${JSON.stringify(event.payload)}`)
+        .map(event => `${new Date(event.received_at * 1000).toLocaleString()} ${event.topic}` +
+          `${event.diagnostic ? `\n[DIAGNOSTIC] ${event.diagnostic}` : ""}\n${JSON.stringify(event.payload, null, 2)}`)
         .join("\n\n") || "Aucun message reçu.";
     }
 

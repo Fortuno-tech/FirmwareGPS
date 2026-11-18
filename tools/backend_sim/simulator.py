@@ -30,6 +30,18 @@ BADGE_COMMANDS = {"BADGE_ADD", "BADGE_REMOVE"}
 ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,63}\Z", re.ASCII)
 VEHICLE_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,31}\Z", re.ASCII)
 TOPICS = ("cmd/ack", "engine", "telemetry")
+DEVICE_PUBLISHED_CHANNELS = (
+    "cmd/ack",
+    "engine",
+    "telemetry",
+    "gps",
+    "fuel",
+    "battery",
+    "button",
+    "rfid",
+    "alarm",
+    "status",
+)
 
 
 class ConfigurationError(ValueError):

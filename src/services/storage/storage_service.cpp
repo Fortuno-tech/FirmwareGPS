@@ -24,8 +24,6 @@ private:
 	bool _locked;
 };
 
-constexpr const char* kLegacySharedBadgeUid = "91:51:E2:06";
-
 struct VersionedBadgeWhitelist {
 	uint32_t magic;
 	uint16_t version;
@@ -74,8 +72,6 @@ bool StorageService::start()
 			return false;
 		}
 	}
-	if (isBadgeAuthorized(kLegacySharedBadgeUid))
-		_running = removeBadge(kLegacySharedBadgeUid);
 	return _running;
 }
 
