@@ -12,13 +12,15 @@
 
 #ifdef ESP32_TARGET
 #include <freertos/FreeRTOS.h>
-#include <freertos/semphr.h>
 #include <freertos/task.h>
 #endif
 
 namespace fortico {
 namespace services {
 
+/// Moteur de publication MQTT exécuté en boucle embarquée dans ConnectivityTask
+/// via stepOnce(). La tâche FreeRTOS autonome (start/stop) a été supprimée ;
+/// seule l'interface d'appel coopératif est exposée.
 class MqttPublishTask final {
 public:
     MqttPublishTask(MqttPublishQueue& queue,
@@ -28,11 +30,19 @@ public:
                     MqttCommandHandler& commandHandler,
                     MqttTelemetrySink& telemetrySink);
 
-    bool start();
-    void stop();
+    /// Installe le callback coopératif de l'outbox. À appeler une fois avant
+    /// le premier stepOnce().
+    void prepareForEmbeddedLoop();
+
+    /// Exécute une itération du moteur de publication.
+    /// @param prePublishCallback  callback optionnel invoqué juste avant chaque
+    ///                            AT+CMQTTPUB (utilisé pour injecter un poll GPS).
+    /// @return true si un message est encore en attente de publication.
+    bool stepOnce(void (*prePublishCallback)(void*) = nullptr,
+                  void* prePublishContext = nullptr);
+
     bool hasPendingLatestChannel(const char* channel);
     void setWatchdog(core::Watchdog* watchdog);
-    TaskHandle_t taskHandle() const { return _taskHandle; }
 
 private:
     struct ReplayContext {
@@ -44,9 +54,7 @@ private:
                                     std::size_t length);
 
 #ifdef ESP32_TARGET
-    static void taskEntry(void* context);
     static void cooperateWithOutbox(void* context);
-    void run();
 #endif
 
     MqttPublishQueue& _queue;
@@ -68,10 +76,9 @@ private:
     uint32_t _outboxCooperationCount;
     uint32_t _outboxPauseTotalMs;
     uint32_t _outboxPauseMaxMs;
-#ifdef ESP32_TARGET
-    TaskHandle_t _taskHandle;
-    SemaphoreHandle_t _startGate;
-#endif
+    uint64_t _lastOutboxTraceMs;
+    uint64_t _lastEnqueueTraceMs;
+    uint64_t _lastPublishTraceMs;
 };
 
 }  // namespace services

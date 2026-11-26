@@ -24,6 +24,9 @@
 #include "services/sim7600/sim7600_service.h"
 
 namespace fortico {
+namespace services {
+class MqttPublishTask;
+}
 namespace app {
 
 class ConnectivityTask : public interfaces::ICertificateProvisioner {
@@ -41,6 +44,7 @@ public:
 	bool start(bool enableNetwork = true);
 	void stop();
 	void setWatchdog(core::Watchdog* watchdog);
+	void setMqttPublishWorker(services::MqttPublishTask* worker);
 	void requestReconnect();
 	bool networkConnected() const;
 	bool mqttConnected() const;
@@ -71,6 +75,7 @@ private:
 	static constexpr uint32_t kWorkerWakeNotification = 1U << 0U;
 
 	static void taskEntry(void* context);
+	static void pollGpsCallback(void* context);
 	void run();
 	void feedWatchdog();
 	bool submitProvisioningRequest(const ProvisioningRequest& request);
@@ -94,6 +99,8 @@ private:
 	SemaphoreHandle_t _taskStartGate;
 	TaskHandle_t _taskHandle;
 	core::Watchdog* _watchdog;
+	services::MqttPublishTask* _mqttPublishWorker;
+	bool _gpsStarted;
 	std::atomic<bool> _stopRequested;
 	std::atomic<bool> _networkEnabled;
 	ConnectivityRequestMailbox _requests;

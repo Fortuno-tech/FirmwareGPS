@@ -1,9 +1,6 @@
 #include "services/mqtt/mqtt_publish_task.h"
 
 #include "config/logging_config.h"
-#include "config/task_config.h"
-#include "app/connectivity_task/network_wait_policy.hpp"
-#include "core/diagnostics/task_runtime_diagnostics.h"
 #include "core/watchdog/watchdog_diagnostics.h"
 #include "utils/timer_utils.h"
 
@@ -39,61 +36,14 @@ MqttPublishTask::MqttPublishTask(MqttPublishQueue& queue,
             _lastOutboxAttemptMs(0U), _lastTelemetryReplayMs(0U),
             _lastGeneralPublishAttemptMs(0U), _lastLatestPublishAttemptMs(0U),
             _outboxCooperationCount(0U),
-            _outboxPauseTotalMs(0U), _outboxPauseMaxMs(0U)
-#ifdef ESP32_TARGET
-      , _taskHandle(nullptr), _startGate(xSemaphoreCreateBinary())
-#endif
+            _outboxPauseTotalMs(0U), _outboxPauseMaxMs(0U),
+            _lastOutboxTraceMs(0U), _lastEnqueueTraceMs(0U),
+            _lastPublishTraceMs(0U)
 {
 }
 
 void MqttPublishTask::setWatchdog(core::Watchdog* watchdog) {
     _watchdog = watchdog;
-}
-
-bool MqttPublishTask::start()
-{
-#ifdef ESP32_TARGET
-    if (_taskHandle != nullptr || _startGate == nullptr) return false;
-    (void)xSemaphoreTake(_startGate, 0U);
-    if (xTaskCreatePinnedToCore(
-               &MqttPublishTask::taskEntry,
-               "MqttPublishTask",
-               tasks::MQTT_SERVICE_TASK_STACK_WORDS,
-               this,
-               tasks::MQTT_SERVICE_TASK_PRIORITY,
-               &_taskHandle,
-               tasks::CORE_NETWORK) != pdTRUE) {
-        _taskHandle = nullptr;
-        return false;
-    }
-    core::reportTaskRuntimeConfiguration("MqttPublishTask", tasks::CORE_NETWORK,
-                                         tasks::MQTT_SERVICE_TASK_PRIORITY,
-                                         _taskHandle);
-    if (_watchdog != nullptr &&
-        !_watchdog->registerTask(_taskHandle, "MqttPublishTask")) {
-        vTaskDelete(_taskHandle);
-        _taskHandle = nullptr;
-        return false;
-    }
-    (void)xSemaphoreGive(_startGate);
-    return true;
-#else
-    return false;
-#endif
-}
-
-void MqttPublishTask::stop()
-{
-#ifdef ESP32_TARGET
-    if (_taskHandle != nullptr) {
-        const TaskHandle_t task = _taskHandle;
-        if (_watchdog != nullptr) {
-            (void)_watchdog->unregisterTask(task);
-        }
-        vTaskDelete(task);
-        _taskHandle = nullptr;
-    }
-#endif
 }
 
 bool MqttPublishTask::hasPendingLatestChannel(const char* channel)
@@ -102,11 +52,6 @@ bool MqttPublishTask::hasPendingLatestChannel(const char* channel)
 }
 
 #ifdef ESP32_TARGET
-void MqttPublishTask::taskEntry(void* context)
-{
-    static_cast<MqttPublishTask*>(context)->run();
-}
-
 void MqttPublishTask::cooperateWithOutbox(void* context)
 {
     MqttPublishTask* task = static_cast<MqttPublishTask*>(context);
@@ -127,40 +72,28 @@ void MqttPublishTask::cooperateWithOutbox(void* context)
     }
 }
 
-void MqttPublishTask::run()
+void MqttPublishTask::prepareForEmbeddedLoop()
 {
-    if (_startGate == nullptr ||
-        xSemaphoreTake(_startGate,
-            pdMS_TO_TICKS(
-                fortico::app::network_wait::kWorkerStartupTimeoutMs)) != pdTRUE) {
-        if (_watchdog != nullptr) {
-            (void)_watchdog->unregisterTask(xTaskGetCurrentTaskHandle());
-        }
-        _taskHandle = nullptr;
-        vTaskDelete(nullptr);
-        return;
-    }
+#ifdef ESP32_TARGET
     _outbox.setCooperativeCallback(&MqttPublishTask::cooperateWithOutbox, this);
+#endif
+}
+
+bool MqttPublishTask::stepOnce(void (*prePublishCallback)(void*),
+                               void* prePublishContext)
+{
     const auto checkpoint = [this]() {
         if (_watchdog != nullptr) {
             _watchdog->feed(xTaskGetCurrentTaskHandle());
         }
-#ifdef ESP32_TARGET
         vTaskDelay(delayTicksAtLeastOnce(2U));
-#else
-        vTaskDelay(1U);
-#endif
     };
-    uint64_t lastOutboxTraceMs = 0U;
-    uint64_t lastEnqueueTraceMs = 0U;
-    uint64_t lastPublishTraceMs = 0U;
     const auto traceDue = [](uint64_t& lastTraceMs, uint64_t nowMs) {
         if (!logging::ENABLE_HOT_PATH_PERF_LOGS ||
             nowMs - lastTraceMs < 1000U) return false;
         lastTraceMs = nowMs;
         return true;
     };
-    for (;;) {
         if (_watchdog != nullptr) {
             _watchdog->feed(xTaskGetCurrentTaskHandle());
         }
@@ -189,7 +122,7 @@ void MqttPublishTask::run()
         if (!_outboxReady && nowMs - _lastOutboxAttemptMs >= 1000U) {
             forticoMqttPublishBreadcrumb =
                 core::watchdog_diagnostics::MQTT_OUTBOX_BEGIN;
-            bool traceOutbox = traceDue(lastOutboxTraceMs, nowMs);
+            bool traceOutbox = traceDue(_lastOutboxTraceMs, nowMs);
             if (traceOutbox) {
                 Serial.println(F("[MQTT][TRACE] outbox.begin START"));
             }
@@ -236,7 +169,7 @@ void MqttPublishTask::run()
                 core::watchdog_diagnostics::MQTT_OUTBOX_ENQUEUE;
             uint64_t sequence = 0U;
             bool traceEnqueue =
-                traceDue(lastEnqueueTraceMs, utils::Timer::millis());
+                traceDue(_lastEnqueueTraceMs, utils::Timer::millis());
             const uint64_t enqueueStartMs = utils::Timer::millis();
             if (traceEnqueue) {
                 Serial.println(F("[MQTT][TRACE] outbox.enqueue START"));
@@ -280,12 +213,14 @@ void MqttPublishTask::run()
 
         if (!_client.connected()) {
             checkpoint();
-            vTaskDelay(pdMS_TO_TICKS(10U));
-            continue;
+            return _hasPendingTelemetry;
         }
 
         if (_outboxReady && _client.connected() &&
             nowMs - _lastTelemetryReplayMs >= 100U) {
+            if (prePublishCallback != nullptr) {
+                prePublishCallback(prePublishContext);
+            }
             forticoMqttPublishBreadcrumb =
                 core::watchdog_diagnostics::MQTT_OUTBOX_REPLAY;
             _lastTelemetryReplayMs = nowMs;
@@ -318,6 +253,9 @@ void MqttPublishTask::run()
             MqttPublishMessage latest{};
             uint32_t generation = 0U;
             if (_queue.peekLatestTelemetry(latest, generation)) {
+                if (prePublishCallback != nullptr) {
+                    prePublishCallback(prePublishContext);
+                }
                 _lastLatestPublishAttemptMs = nowMs;
                 forticoMqttPublishBreadcrumb =
                     core::watchdog_diagnostics::MQTT_PUBLISH_GENERAL;
@@ -371,21 +309,22 @@ void MqttPublishTask::run()
                 _commandHandler.handle(retry);
             }
             checkpoint();
-            vTaskDelay(pdMS_TO_TICKS(10U));
-            continue;
+            return false;
         }
 
         _hasPendingGeneral = true;
         if (nowMs - _lastGeneralPublishAttemptMs < 1000U) {
-            vTaskDelay(pdMS_TO_TICKS(10U));
-            continue;
+            return true;
+        }
+        if (prePublishCallback != nullptr) {
+            prePublishCallback(prePublishContext);
         }
         _lastGeneralPublishAttemptMs = nowMs;
         forticoMqttPublishBreadcrumb =
             core::watchdog_diagnostics::MQTT_PUBLISH_GENERAL;
         const uint64_t startMs = utils::Timer::millis();
         bool tracePublish =
-            traceDue(lastPublishTraceMs, startMs);
+            traceDue(_lastPublishTraceMs, startMs);
         if (tracePublish && logging::ENABLE_HOT_PATH_PERF_LOGS) {
             Serial.println(F("[MQTT][TRACE] client.publish START"));
         }
@@ -431,8 +370,7 @@ void MqttPublishTask::run()
             _commandHandler.handle(afterPublish);
         }
         checkpoint();
-        vTaskDelay(pdMS_TO_TICKS(10U));
-    }
+        return _hasPendingGeneral || _hasPendingTelemetry;
 }
 #endif
 

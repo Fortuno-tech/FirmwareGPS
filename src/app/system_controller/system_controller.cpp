@@ -569,7 +569,6 @@ void SystemController::stop()
 						  utils::Timer::millis()});
 	_relayManager.process();
 	_relayDriver.cut();
-	_mqttPublishTask.stop();
 	_connectivityTask.stop();
 	_rfidService.stop();
 	_relayDriver.stop();

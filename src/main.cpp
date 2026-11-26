@@ -493,13 +493,12 @@ void setup()
     }
     g_application.setWatchdog(&g_watchdog);
     g_mqttPublishTask.setWatchdog(&g_watchdog);
+    g_mqttPublishTask.prepareForEmbeddedLoop();
+    g_connectivityTask.setMqttPublishWorker(&g_mqttPublishTask);
     g_started = g_application.start();
 	if (!g_started) {
 		g_logger.error(fortico::logging::TAG_SYSTEM_CONTROLLER,
 					   "demarrage application impossible");
-    } else if (!g_mqttPublishTask.start()) {
-        g_logger.error(fortico::logging::TAG_MQTT,
-                       "demarrage MqttPublishTask impossible");
 	}
 
     g_eventBus.setWatchdog(&g_watchdog);

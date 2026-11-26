@@ -8,6 +8,7 @@
 #include "config/task_config.h"
 #include "app/connectivity_task/network_wait_policy.hpp"
 #include "app/connectivity_task/radio_fallback_policy.hpp"
+#include "services/mqtt/mqtt_publish_task.h"
 #include "services/security/provisioning_service.h"
 #include "core/diagnostics/task_runtime_diagnostics.h"
 #include "core/watchdog/watchdog_diagnostics.h"
@@ -36,7 +37,7 @@ ConnectivityTask::ConnectivityTask(
 	  _statusEvents(xEventGroupCreate()),
 	  _stoppedSemaphore(xSemaphoreCreateBinary()),
 	  _taskStartGate(xSemaphoreCreateBinary()), _taskHandle(nullptr),
-	  _watchdog(nullptr),
+	  _watchdog(nullptr), _mqttPublishWorker(nullptr), _gpsStarted(false),
 	  _stopRequested(false), _networkEnabled(false), _requests(),
 	  _provisioningQueue(xQueueCreate(1U, sizeof(ProvisioningRequest))),
 	  _provisioningMutex(xSemaphoreCreateMutex()),
@@ -99,6 +100,22 @@ void ConnectivityTask::setWatchdog(core::Watchdog* watchdog)
 {
 	_watchdog = watchdog;
 	_sim7600Driver.setWatchdog(watchdog);
+}
+
+void ConnectivityTask::setMqttPublishWorker(services::MqttPublishTask* worker)
+{
+	_mqttPublishWorker = worker;
+}
+
+void ConnectivityTask::pollGpsCallback(void* context)
+{
+	ConnectivityTask* self = static_cast<ConnectivityTask*>(context);
+	if (self != nullptr && self->_gpsStarted) {
+		self->feedWatchdog();
+		forticoConnectivityBreadcrumb =
+			core::watchdog_diagnostics::CONNECTIVITY_GNSS;
+		self->_gpsService.update();
+	}
 }
 
 void ConnectivityTask::requestReconnect()
@@ -243,7 +260,7 @@ void ConnectivityTask::run()
 	bool timeSyncAttempted = false;
 	bool timeSyncSucceeded = false;
 	bool gpsAttempted = false;
-	bool gpsStarted = false;
+	_gpsStarted = false;
 	bool pendingCertificateAttempted = false;
 	uint32_t lastGpsAttemptMs = 0U;
 
@@ -261,9 +278,9 @@ void ConnectivityTask::run()
 		if (!_sim7600Service.isRunning() &&
 			(!modemAttempted ||
 			 nowMs - lastModemAttemptMs >= retryIntervalMs)) {
-			if (gpsStarted) {
+			if (_gpsStarted) {
 				_gpsService.stop();
-				gpsStarted = false;
+				_gpsStarted = false;
 			}
 			gpsAttempted = false;
 			modemAttempted = true;
@@ -361,15 +378,15 @@ void ConnectivityTask::run()
 								 "diagnostic modem partiel");
 				}
 			}
-			if (!gpsStarted && network_wait::retryDue(
+			if (!_gpsStarted && network_wait::retryDue(
 					gpsAttempted, lastGpsAttemptMs, nowMs,
 					hardware::GNSS_POLL_INTERVAL_MS)) {
 				gpsAttempted = true;
 				lastGpsAttemptMs = nowMs;
 				forticoConnectivityBreadcrumb =
 					core::watchdog_diagnostics::CONNECTIVITY_GNSS;
-				gpsStarted = _gpsService.start();
-				if (!gpsStarted) {
+				_gpsStarted = _gpsService.start();
+				if (!_gpsStarted) {
 					_logger.warn(logging::TAG_GPS,
 								 "demarrage GNSS echoue; nouvelle tentative en arriere-plan");
 				}
@@ -461,7 +478,7 @@ void ConnectivityTask::run()
 				timeSyncSucceeded = false;
 				publishStatus(false, false);
 			}
-			if (gpsStarted) {
+			if (_gpsStarted) {
 				forticoConnectivityBreadcrumb =
 					core::watchdog_diagnostics::CONNECTIVITY_GNSS;
 				_gpsService.update();
@@ -470,15 +487,24 @@ void ConnectivityTask::run()
 			publishStatus(false, false);
 		}
 
+		bool mqttBusy = false;
+		if (_mqttPublishWorker != nullptr) {
+			mqttBusy = _mqttPublishWorker->stepOnce(
+				&ConnectivityTask::pollGpsCallback, this);
+		}
+
 		feedWatchdog();
+		const uint32_t pollDelayMs =
+			(_mqttClient.connected() || mqttBusy)
+				? 10U
+				: network_wait::kWorkerPollIntervalMs;
 		uint32_t notification = 0U;
 		(void)xTaskNotifyWait(0U, kWorkerWakeNotification, &notification,
-							  pdMS_TO_TICKS(
-								  network_wait::kWorkerPollIntervalMs));
+							  pdMS_TO_TICKS(pollDelayMs));
 	}
 
 	_mqttClient.disconnect();
-	if (gpsStarted) _gpsService.stop();
+	if (_gpsStarted) _gpsService.stop();
 	_sim7600Service.stop();
 	_sim7600PowerDriver.stop();
 	publishStatus(false, false);
