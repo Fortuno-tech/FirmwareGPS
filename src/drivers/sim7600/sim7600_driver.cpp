@@ -637,6 +637,14 @@ bool Sim7600Driver::getRadioStatus(char* response, std::size_t responseSize)
 	return ok;
 }
 
+bool Sim7600Driver::getImsi(char* response, std::size_t responseSize)
+{
+	if (response == nullptr || responseSize == 0U) return false;
+	response[0] = '\0';
+	return sendDiagnosticCommand("AT+CIMI", response, responseSize,
+								 hardware::SIM7600_AT_TIMEOUT_LONG_MS);
+}
+
 bool Sim7600Driver::setPreferredNetworkMode(uint8_t cnmpMode)
 {
 	if (!_initialized || !_active) return false;

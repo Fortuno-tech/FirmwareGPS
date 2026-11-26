@@ -101,6 +101,7 @@ private:
 	core::Watchdog* _watchdog;
 	services::MqttPublishTask* _mqttPublishWorker;
 	bool _gpsStarted;
+	uint8_t _apnAttemptIndex;
 	std::atomic<bool> _stopRequested;
 	std::atomic<bool> _networkEnabled;
 	ConnectivityRequestMailbox _requests;

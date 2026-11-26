@@ -323,38 +323,7 @@
     </div>
 
     <form id="setup" autocomplete="off">
-      <section id="login" class="section-card" aria-labelledby="login-heading" hidden>
-        <div class="section-heading">
-          <span class="section-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="4" y="10" width="16" height="11" rx="2"></rect>
-              <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"></path>
-            </svg>
-          </span>
-          <div>
-            <h2 id="login-heading">Ouverture de session</h2>
-            <p class="section-description">Utilisez le mot de passe privé du point d’accès Wi-Fi de configuration.</p>
-          </div>
-        </div>
-
-        <div class="field">
-          <label for="sessionPassword">Mot de passe temporaire de session</label>
-          <div class="input-wrap">
-            <svg class="input-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="4" y="10" width="16" height="11" rx="2"></rect>
-              <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"></path>
-            </svg>
-            <input id="sessionPassword" type="password" placeholder="Mot de passe de session" autocomplete="current-password">
-          </div>
-        </div>
-
-        <footer class="form-footer">
-          <p class="form-note">La session reste active pendant 45 minutes d’inactivité.</p>
-          <button type="button" id="loginButton" class="btn-primary">Ouvrir la session</button>
-        </footer>
-      </section>
-
-      <div id="configuration" class="form-sections" hidden>
+      <div id="configuration" class="form-sections">
         <section class="section-card" aria-labelledby="device-heading">
           <div class="section-heading">
             <span class="section-icon" aria-hidden="true">
@@ -459,15 +428,11 @@
   <script>
     (() => {
       const status = document.querySelector('#status');
-      const login = document.querySelector('#login');
-      const config = document.querySelector('#configuration');
       const form = document.querySelector('#setup');
       const submit = document.querySelector('#submitButton');
       const certificateFile = document.querySelector('#certificateFile');
       const wsHostInput = document.querySelector('#wsHost');
       const reconnectButton = document.querySelector('#reconnectButton');
-      const loginButton = document.querySelector('#loginButton');
-      const sessionPasswordInput = document.querySelector('#sessionPassword');
       const firmwareInput = document.querySelector('#firmware');
 
       let socket = null;
@@ -499,7 +464,8 @@
         socket = new WebSocket(`ws://${host}:81/`);
 
         socket.onopen = () => {
-          status.textContent = 'Connexion au point d’accès établie.';
+          status.textContent = 'Connexion au boîtier établie. Saisissez les informations et le certificat CA.';
+          submit.disabled = false;
         };
 
         socket.onmessage = (event) => {
@@ -510,33 +476,19 @@
             return;
           }
 
-          if (m.type === 'auth_required') {
-            login.hidden = false;
-            config.hidden = true;
-            status.textContent = 'Authentification temporaire requise.';
-          } else if (m.type === 'authenticated') {
-            login.hidden = true;
-            config.hidden = false;
+          if (m.type === 'authenticated') {
             if (m.firmwareVersion) {
               firmwareInput.value = m.firmwareVersion;
               firmwareInput.readOnly = true;
             }
-            status.textContent = 'Session ouverte. Saisissez les informations et le certificat CA.';
             submit.disabled = false;
-          } else if (m.type === 'session_expired') {
-            closeReason = 'expired';
-            status.textContent = 'Session expirée après 45 min d’inactivité. Rechargez la page ou reconnectez.';
-            submit.disabled = true;
           } else if (m.type === 'error') {
-            if (m.code === 'AUTH_FAILED') {
-              closeReason = 'auth_failed';
-              status.textContent = 'Mot de passe incorrect — connexion refusée. Reconnectez et réessayez.';
-            } else if (m.code === 'CERTIFICATE_INVALID') {
+            if (m.code === 'CERTIFICATE_INVALID') {
               status.textContent = 'Certificat incorrect. Sélectionnez tools/certificates/hivemq-ca.pem.';
-              if (!config.hidden) submit.disabled = false;
+              submit.disabled = false;
             } else {
               status.textContent = m.reason ? `Échec (${m.code}) : ${m.reason}` : 'Échec : vérifiez la saisie et réessayez.';
-              if (!config.hidden) submit.disabled = false;
+              submit.disabled = false;
             }
           } else if (m.type === 'saved') {
             closeReason = 'saved';
@@ -562,23 +514,6 @@
           status.textContent = `Connexion perdue (code ${event.code}). Rechargez la page ou cliquez sur Reconnecter.`;
         };
       }
-
-      function sendAuth() {
-        if (!socket || socket.readyState !== WebSocket.OPEN || !sessionPasswordInput.value) {
-          return;
-        }
-        socket.send(JSON.stringify({ type: 'authenticate', password: sessionPasswordInput.value }));
-        sessionPasswordInput.value = '';
-        status.textContent = 'Authentification…';
-      }
-
-      loginButton.onclick = sendAuth;
-      sessionPasswordInput.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          sendAuth();
-        }
-      });
 
       reconnectButton.onclick = connectWebSocket;
 

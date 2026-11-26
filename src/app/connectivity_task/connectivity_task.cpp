@@ -6,6 +6,7 @@
 #include "config/hardware_config.h"
 #include "config/network_config.h"
 #include "config/task_config.h"
+#include "app/connectivity_task/apn_resolver.hpp"
 #include "app/connectivity_task/network_wait_policy.hpp"
 #include "app/connectivity_task/radio_fallback_policy.hpp"
 #include "services/mqtt/mqtt_publish_task.h"
@@ -38,6 +39,7 @@ ConnectivityTask::ConnectivityTask(
 	  _stoppedSemaphore(xSemaphoreCreateBinary()),
 	  _taskStartGate(xSemaphoreCreateBinary()), _taskHandle(nullptr),
 	  _watchdog(nullptr), _mqttPublishWorker(nullptr), _gpsStarted(false),
+	  _apnAttemptIndex(0U),
 	  _stopRequested(false), _networkEnabled(false), _requests(),
 	  _provisioningQueue(xQueueCreate(1U, sizeof(ProvisioningRequest))),
 	  _provisioningMutex(xSemaphoreCreateMutex()),
@@ -439,6 +441,7 @@ void ConnectivityTask::run()
 						radio_fallback::RadioMode nextMode =
 							radioFallback.currentMode;
 						if (radioFallback.recordFailure(weakLte, nextMode)) {
+							++_apnAttemptIndex;
 							_logger.warn(
 								logging::TAG_SYSTEM_CONTROLLER,
 								"fallback radio -> %s (AT+CNMP=%u)",
@@ -570,16 +573,51 @@ bool ConnectivityTask::attemptNetworkConnection()
 					 "enregistrement reseau indisponible; controle relais non bloque");
 		return false;
 	}
-	if (!_sim7600Service.connectInternet(
-			network::APN_DEFAULT, network::MODEM_PDP_CONTEXT_TIMEOUT_MS)) {
-		_logger.warn(logging::TAG_SYSTEM_CONTROLLER,
-					 "activation PDP echouee; nouvelle tentative en arriere-plan");
-		return false;
+
+	char plmn[16]{};
+	char imsi[64]{};
+	bool hasPlmn = _sim7600Service.getImsi(imsi, sizeof(imsi)) &&
+		apn_resolver::parsePlmnFromImsi(imsi, plmn, sizeof(plmn));
+	if (!hasPlmn) {
+		char cpsi[160]{};
+		hasPlmn = _sim7600Service.getRadioStatus(cpsi, sizeof(cpsi)) &&
+			apn_resolver::parsePlmnFromCpsi(cpsi, plmn, sizeof(plmn));
 	}
 
+	const apn_resolver::OperatorApnProfile profile =
+		apn_resolver::resolveOperatorProfile(plmn, network::APN_DEFAULT);
+	const char* primaryCandidate =
+		apn_resolver::selectApn(profile, _apnAttemptIndex);
 	_logger.info(logging::TAG_SYSTEM_CONTROLLER,
-				 "connexion reseau cellulaire etablie en arriere-plan");
-	return true;
+				 "operateur detecte: %s (%s) -> APN=%s",
+				 profile.operatorName, profile.plmn, primaryCandidate);
+
+	if (_sim7600Service.connectInternet(
+			primaryCandidate, network::MODEM_PDP_CONTEXT_TIMEOUT_MS)) {
+		_logger.info(logging::TAG_SYSTEM_CONTROLLER,
+					 "connexion reseau cellulaire etablie en arriere-plan");
+		return true;
+	}
+
+	const char* alternateCandidate =
+		apn_resolver::selectApn(profile, static_cast<uint8_t>(_apnAttemptIndex + 1U));
+	if (alternateCandidate != nullptr &&
+		std::strcmp(alternateCandidate, primaryCandidate) != 0) {
+		_logger.warn(logging::TAG_SYSTEM_CONTROLLER,
+					 "activation PDP echouee sur APN=%s; essai fallback APN=%s",
+					 primaryCandidate, alternateCandidate);
+		if (_sim7600Service.connectInternet(
+				alternateCandidate, network::MODEM_PDP_CONTEXT_TIMEOUT_MS)) {
+			++_apnAttemptIndex;
+			_logger.info(logging::TAG_SYSTEM_CONTROLLER,
+						 "connexion reseau cellulaire etablie en arriere-plan");
+			return true;
+		}
+	}
+
+	_logger.warn(logging::TAG_SYSTEM_CONTROLLER,
+				 "activation PDP echouee; nouvelle tentative en arriere-plan");
+	return false;
 }
 
 bool ConnectivityTask::attemptMqttConnection()

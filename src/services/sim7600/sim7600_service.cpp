@@ -78,6 +78,11 @@ bool Sim7600Service::getRadioStatus(char* response, std::size_t responseSize)
     return isRunning() && _driver.getRadioStatus(response, responseSize);
 }
 
+bool Sim7600Service::getImsi(char* response, std::size_t responseSize)
+{
+    return isRunning() && _driver.getImsi(response, responseSize);
+}
+
 bool Sim7600Service::setPreferredNetworkMode(uint8_t cnmpMode)
 {
     return isRunning() && _driver.setPreferredNetworkMode(cnmpMode);

@@ -34,6 +34,7 @@ public:
     bool getIpAddress(char* ipAddress, std::size_t ipAddressSize);
     bool isDataConnected() const;
     bool getRadioStatus(char* response, std::size_t responseSize);
+    bool getImsi(char* response, std::size_t responseSize);
     bool setPreferredNetworkMode(uint8_t cnmpMode);
     bool getNetworkDateTime(drivers::RtcDateTime& dateTime);
 

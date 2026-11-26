@@ -23,8 +23,6 @@ namespace {
 constexpr uint8_t kNoClient = 0xFFU;
 constexpr std::size_t kMaxMessageLength = 8192U;
 constexpr std::size_t kMaxCertificateBase64Size = 3072U;
-constexpr uint8_t kMaxAuthenticationAttempts = 5U;
-constexpr uint32_t kSessionTimeoutMs = 45U * 60U * 1000U;
 
 const char kDefaultHiveMqCertBase64[] PROGMEM =
     "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUZhekNDQTFPZ0F3SUJBZ0lSQUlJUXo3RFNRT05aUkdQZ3UyT0Npd0F3RFFZSktvWklodmNOQVFFTEJRQXcK"
@@ -104,19 +102,7 @@ button:disabled{cursor:not-allowed;opacity:.55}
 </header>
 <div class="status-bar"><p id="status">Connexion au boîtier…</p></div>
 <form id="setup" autocomplete="off">
-<section id="login" class="section-card" hidden>
-<div class="section-heading">
-<span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg></span>
-<div><h2>Ouverture de session</h2><p class="section-description">Utilisez le mot de passe privé du point d’accès Wi-Fi de configuration.</p></div>
-</div>
-<div class="field">
-<label for="sessionPassword">Mot de passe temporaire de session</label>
-<div class="input-wrap"><svg class="input-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg>
-<input id="sessionPassword" type="password" placeholder="Mot de passe de session" autocomplete="current-password"></div>
-</div>
-<footer class="form-footer"><p class="form-note">La session reste active pendant 45 minutes d’inactivité.</p><button type="button" id="loginButton">Ouvrir la session</button></footer>
-</section>
-<div id="configuration" class="form-sections" hidden>
+<div id="configuration" class="form-sections">
 <section class="section-card" aria-labelledby="device-heading">
 <div class="section-heading">
 <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9zM9 2v2m6-2v2M9 20v2m6-2v2M2 9h2m-2 6h2m16-6h2m-2 6h2"/></svg></span>
@@ -144,20 +130,15 @@ button:disabled{cursor:not-allowed;opacity:.55}
 </form>
 </main>
 <script>
-(()=>{const status=document.querySelector('#status'),login=document.querySelector('#login'),config=document.querySelector('#configuration'),form=document.querySelector('#setup'),submit=document.querySelector('#submitButton'),certificateFile=document.querySelector('#certificateFile'),loginPwd=document.querySelector('#sessionPassword'),firmwareInput=document.querySelector('#firmware');
+(()=>{const status=document.querySelector('#status'),form=document.querySelector('#setup'),submit=document.querySelector('#submitButton'),certificateFile=document.querySelector('#certificateFile'),firmwareInput=document.querySelector('#firmware');
 let closeReason='';
 const socket=new WebSocket(`ws://${location.hostname||'192.168.4.1'}:81/`);
-socket.onopen=()=>{status.textContent='Connexion au point d’accès établie.'};
+socket.onopen=()=>{status.textContent='Connexion au boîtier établie. Saisissez les informations et le certificat CA.';submit.disabled=false};
 socket.onmessage=event=>{let m;try{m=JSON.parse(event.data)}catch{return}
-if(m.type==='auth_required'){login.hidden=false;status.textContent='Authentification temporaire requise.'}
-else if(m.type==='authenticated'){login.hidden=true;config.hidden=false;if(m.firmwareVersion){firmwareInput.value=m.firmwareVersion;firmwareInput.readOnly=true}status.textContent='Session ouverte. Saisissez les informations et le certificat CA.';submit.disabled=false}
-else if(m.type==='session_expired'){closeReason='expired';status.textContent='Session expirée après 45 min d’inactivité. Rechargez la page pour vous reconnecter.';submit.disabled=true}
-else if(m.type==='error'){if(m.code==='AUTH_FAILED'){closeReason='auth_failed';status.textContent='Mot de passe incorrect — connexion refusée. Rechargez la page et réessayez.'}else if(m.code==='CERTIFICATE_INVALID'){status.textContent='Certificat incorrect. Sélectionnez tools/certificates/hivemq-ca.pem.';if(!config.hidden)submit.disabled=false}else{status.textContent=m.reason?`Échec (${m.code}) : ${m.reason}`:'Échec : vérifiez la saisie et réessayez.';if(!config.hidden)submit.disabled=false}}
+if(m.type==='authenticated'){if(m.firmwareVersion){firmwareInput.value=m.firmwareVersion;firmwareInput.readOnly=true}submit.disabled=false}
+else if(m.type==='error'){if(m.code==='CERTIFICATE_INVALID'){status.textContent='Certificat incorrect. Sélectionnez tools/certificates/hivemq-ca.pem.';submit.disabled=false}else{status.textContent=m.reason?`Échec (${m.code}) : ${m.reason}`:'Échec : vérifiez la saisie et réessayez.';submit.disabled=false}}
 else if(m.type==='saved'){closeReason='saved';status.textContent='Configuration enregistrée avec succès. Le boîtier redémarre.';window.dispatchEvent(new CustomEvent('fortico:provisioned',{detail:m}));form.reset();submit.disabled=true}};
 socket.onclose=event=>{submit.disabled=true;if(closeReason)return;status.textContent=`Connexion perdue (code ${event.code}). Rechargez la page pour vous reconnecter.`};
-function sendAuth(){if(socket.readyState!==WebSocket.OPEN||!loginPwd.value)return;socket.send(JSON.stringify({type:'authenticate',password:loginPwd.value}));loginPwd.value='';status.textContent='Authentification…'}
-document.querySelector('#loginButton').onclick=sendAuth;
-loginPwd.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();sendAuth()}});
 form.addEventListener('submit',async event=>{event.preventDefault();if(socket.readyState!==WebSocket.OPEN||submit.disabled)return;const file=certificateFile.files[0];submit.disabled=true;status.textContent='Validation et enregistrement…';const data=Object.fromEntries(new FormData(form).entries());if(typeof data.device_serial==='string')data.device_serial=data.device_serial.trim();if(typeof data.broker_username==='string')data.broker_username=data.broker_username.trim();if(file){let pem=(await file.text()).replace(/\r\n?/g,'\n');if(!pem.startsWith('-----BEGIN CERTIFICATE-----')||!pem.trimEnd().endsWith('-----END CERTIFICATE-----')){status.textContent='Le fichier sélectionné ne semble pas être un certificat PEM.';submit.disabled=false;return}const bytes=new TextEncoder().encode(pem);let binary='';for(const byte of bytes)binary+=String.fromCharCode(byte);data.certificateBase64=btoa(binary);pem='';binary=''}socket.send(JSON.stringify(data));for(const input of form.querySelectorAll('input'))if(input.type!=='file')input.value='';certificateFile.value=''});
 })();
 </script>
@@ -253,11 +234,8 @@ ProvisioningPortal::ProvisioningPortal(
     , _httpServer(80U)
     , _webSocketServer(81U)
     , _activeClient(kNoClient)
-    , _lastActivityMs(0U)
-    , _authenticated(false)
     , _started(false)
     , _completed(false)
-    , _authenticationAttempts(0U)
 {
 }
 
@@ -302,18 +280,6 @@ void ProvisioningPortal::loop()
     }
     _httpServer.handleClient();
     _webSocketServer.loop();
-    if (_completed) {
-        return;
-    }
-    if (_authenticated &&
-        static_cast<uint32_t>(millis() - _lastActivityMs) >=
-            kSessionTimeoutMs) {
-        sendResult(_activeClient, "{\"type\":\"session_expired\"}");
-        _webSocketServer.disconnect(_activeClient);
-        _activeClient = kNoClient;
-        _authenticated = false;
-        _authenticationAttempts = 0U;
-    }
 }
 
 void ProvisioningPortal::stop()
@@ -326,7 +292,6 @@ void ProvisioningPortal::stop()
     WiFi.softAPdisconnect(true);
     WiFi.mode(WIFI_OFF);
     _activeClient = kNoClient;
-    _authenticated = false;
     _started = false;
 }
 
@@ -345,9 +310,7 @@ void ProvisioningPortal::handleWebSocketEvent(
             return;
         }
         _activeClient = clientId;
-        _authenticated = false;
-        _lastActivityMs = millis();
-        sendResult(clientId, "{\"type\":\"auth_required\"}");
+        sendAuthenticatedGreeting(clientId);
         return;
     }
 
@@ -359,7 +322,6 @@ void ProvisioningPortal::handleWebSocketEvent(
     }
     if (type == WStype_DISCONNECTED) {
         _activeClient = kNoClient;
-        _authenticated = false;
         return;
     }
     if (type != WStype_TEXT) {
@@ -377,7 +339,6 @@ void ProvisioningPortal::handleWebSocketEvent(
         std::memset(payload, 0, length);
         return;
     }
-    _lastActivityMs = millis();
     handleMessage(clientId, payload, length);
 }
 
@@ -393,32 +354,9 @@ void ProvisioningPortal::handleMessage(
         return;
     }
 
-    if (!_authenticated) {
-        char password[64]{};
-        const bool passwordValid = isMessageType(document, "authenticate") &&
-            readTextField(document, "password", password,
-                          sizeof(password), 8U, sizeof(password) - 1U) &&
-            authenticate(password, std::strlen(password));
+    if (isMessageType(document, "authenticate")) {
         std::memset(payload, 0, length);
-        if (!passwordValid) {
-            std::memset(password, 0, sizeof(password));
-            sendResult(clientId, "{\"type\":\"error\",\"code\":\"AUTH_FAILED\"}");
-            _webSocketServer.disconnect(clientId);
-            _activeClient = kNoClient;
-            return;
-        }
-        std::memset(password, 0, sizeof(password));
-        _authenticated = true;
-        _lastActivityMs = millis();
-        DynamicJsonDocument authDoc(128);
-        authDoc["type"] = "authenticated";
-        authDoc["firmwareVersion"] = constants::FW_VERSION_STRING;
-        char authResponse[128]{};
-        if (serializeJson(authDoc, authResponse, sizeof(authResponse)) > 0U) {
-            sendResult(clientId, authResponse);
-        } else {
-            sendResult(clientId, "{\"type\":\"authenticated\"}");
-        }
+        sendAuthenticatedGreeting(clientId);
         return;
     }
 
@@ -466,19 +404,17 @@ void ProvisioningPortal::handleMessage(
     std::memset(savedResponse.get(), 0, 384U);
 }
 
-bool ProvisioningPortal::authenticate(
-    const char* password, std::size_t length) const
+void ProvisioningPortal::sendAuthenticatedGreeting(uint8_t clientId)
 {
-    if (password == nullptr ||
-        length != std::strlen(provisioning::SETUP_AP_PASSWORD)) {
-        return false;
+    DynamicJsonDocument authDoc(128);
+    authDoc["type"] = "authenticated";
+    authDoc["firmwareVersion"] = constants::FW_VERSION_STRING;
+    char authResponse[128]{};
+    if (serializeJson(authDoc, authResponse, sizeof(authResponse)) > 0U) {
+        sendResult(clientId, authResponse);
+    } else {
+        sendResult(clientId, "{\"type\":\"authenticated\"}");
     }
-    uint8_t difference = 0U;
-    for (std::size_t index = 0U; index < length; ++index) {
-        difference |= static_cast<uint8_t>(
-            password[index] ^ provisioning::SETUP_AP_PASSWORD[index]);
-    }
-    return difference == 0U;
 }
 
 bool ProvisioningPortal::saveConfiguration(JsonDocument& document,

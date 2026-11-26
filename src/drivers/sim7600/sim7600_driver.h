@@ -76,6 +76,7 @@ public:
 	bool hasOperator();
 	bool hasRadioService();
 	bool getRadioStatus(char* response, std::size_t responseSize);
+	bool getImsi(char* response, std::size_t responseSize);
 	bool setPreferredNetworkMode(uint8_t cnmpMode);
 	bool isPacketAttached();
 	bool waitForNetwork(uint32_t timeoutMs);

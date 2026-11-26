@@ -26,7 +26,7 @@ private:
                               uint8_t* payload, std::size_t length);
     void handleMessage(uint8_t clientId, uint8_t* payload,
                        std::size_t length);
-    bool authenticate(const char* password, std::size_t length) const;
+    void sendAuthenticatedGreeting(uint8_t clientId);
     bool saveConfiguration(JsonDocument& document, char* outResponse,
                            std::size_t outResponseSize);
     void sendResult(uint8_t clientId, const char* response);
@@ -35,11 +35,8 @@ private:
     WebServer _httpServer;
     WebSocketsServer _webSocketServer;
     uint8_t _activeClient;
-    uint32_t _lastActivityMs;
-    bool _authenticated;
     bool _started;
     bool _completed;
-    uint8_t _authenticationAttempts;
 };
 
 }  // namespace services
