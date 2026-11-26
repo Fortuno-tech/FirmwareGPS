@@ -11,6 +11,7 @@ public:
     virtual ~INvsDriver() = default;
 
     virtual bool isInitialized() const = 0;
+    virtual bool contains(const char* key) = 0;
 
     virtual bool open(const char* namespaceName, bool readOnly) = 0;
 

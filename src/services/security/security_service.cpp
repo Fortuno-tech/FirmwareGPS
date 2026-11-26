@@ -276,13 +276,22 @@ bool SecurityService::clearProvisioning()
 {
     if (!_nvsDriver.isInitialized() ||
         !_nvsDriver.open(security::NVS_NAMESPACE, false)) return false;
-    const bool cleared =
-        _nvsDriver.remove(security::NVS_KEY_MQTT_CREDS) &&
-        _nvsDriver.remove(security::NVS_KEY_DEVICE_ID) &&
-        _nvsDriver.remove(security::NVS_KEY_VEHICLE_ID) &&
-        _nvsDriver.remove(security::NVS_KEY_SECURITY_ROOT) &&
-        _nvsDriver.remove(security::NVS_KEY_MQTT_COMMAND_STATE) &&
-        _nvsDriver.remove(security::NVS_KEY_OTA_PUBKEY);
+    const char* const keys[] = {
+        security::NVS_KEY_PROVISIONING_COMPLETE,
+        security::NVS_KEY_PENDING_MODEM_CERT,
+        security::NVS_KEY_MQTT_CREDS,
+        security::NVS_KEY_DEVICE_ID,
+        security::NVS_KEY_VEHICLE_ID,
+        security::NVS_KEY_SECURITY_ROOT,
+        security::NVS_KEY_MQTT_COMMAND_STATE,
+        security::NVS_KEY_OTA_PUBKEY,
+    };
+    bool cleared = true;
+    for (const char* key : keys) {
+        if (_nvsDriver.contains(key) && !_nvsDriver.remove(key)) {
+            cleared = false;
+        }
+    }
     _nvsDriver.close();
     stop();
     return cleared;

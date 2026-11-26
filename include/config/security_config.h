@@ -72,6 +72,12 @@ constexpr bool NVS_BADGE_MIGRATION_ENABLED =
 /// Clé racine provisionnée par l'outil de fabrication, jamais codée en dur.
 constexpr const char* NVS_KEY_SECURITY_ROOT = "security_root";
 
+/// Commit du provisioning écrit uniquement après persistance de tous les champs.
+constexpr const char* NVS_KEY_PROVISIONING_COMPLETE = "prov_complete";
+constexpr uint32_t NVS_PROVISIONING_COMPLETE_MAGIC = 0x46505231U;
+/// CA SIM7600 à transférer au premier démarrage après provisionnement.
+constexpr const char* NVS_KEY_PENDING_MODEM_CERT = "prov_cert_b64";
+
 /// Anti-rejeu des commandes MQTT (séquence persistante et dernier identifiant).
 constexpr const char* NVS_KEY_MQTT_COMMAND_STATE = "mqtt_cmd_state";
 

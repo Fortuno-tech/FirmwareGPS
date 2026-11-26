@@ -2,8 +2,10 @@
 
 #include <cstring>
 #include <cctype>
+#include <memory>
 
 #include "config/security_config.h"
+#include "services/mqtt/mqtt_identity.h"
 
 #ifdef ESP32_TARGET
 #include <Arduino.h>
@@ -68,10 +70,10 @@ bool ProvisioningService::installModemCertificate(const char* certificateName,
     }
 
     const std::size_t base64Len = std::strlen(base64Data);
-    uint8_t certBuffer[2048] = {};
-    std::size_t decodedLen = sizeof(certBuffer);
+    std::unique_ptr<uint8_t[]> certBuffer(new uint8_t[2048]{});
+    std::size_t decodedLen = 2048U;
 
-    if (!base64Decode(base64Data, base64Len, certBuffer, decodedLen)) {
+    if (!base64Decode(base64Data, base64Len, certBuffer.get(), decodedLen)) {
 #ifdef ESP32_TARGET
         Serial.printf("[PROV] base64Decode failed, b64Len=%u\n",
                       static_cast<unsigned int>(base64Len));
@@ -96,7 +98,7 @@ bool ProvisioningService::installModemCertificate(const char* certificateName,
     Serial.println(F("[PROV] Deleting old certificate from SIM7600..."));
     _sim7600Driver->deleteCertificate(certificateName);
     Serial.println(F("[PROV] Uploading certificate to SIM7600..."));
-    const bool ok = _sim7600Driver->downloadCertificate(certificateName, certBuffer, decodedLen);
+    const bool ok = _sim7600Driver->downloadCertificate(certificateName, certBuffer.get(), decodedLen);
     if (!ok) {
         Serial.println(F("[PROV] downloadCertificate failed!"));
     }
@@ -173,10 +175,41 @@ bool ProvisioningService::base64Decode(const char* input, std::size_t inputLen,
 bool ProvisioningService::isProvisioned() const {
     if (!_nvsDriver.isInitialized()) return false;
     if (!_nvsDriver.open(security::NVS_NAMESPACE, true)) return false;
-    uint8_t dummy[RootKeySize] = {};
-    const bool hasRootKey = _nvsDriver.getBlob(security::NVS_KEY_SECURITY_ROOT, dummy, sizeof(dummy));
+    struct EncryptedCredentials {
+        uint8_t nonce[SecurityService::GcmNonceSize];
+        uint8_t ciphertext[sizeof(types::MqttCredentials)];
+        uint8_t tag[SecurityService::GcmTagSize];
+    } credentials{};
+
+    uint8_t rootKey[RootKeySize] = {};
+    uint8_t otaPublicKey[OtaPubKeySize] = {};
+    uint32_t commitMarker = 0U;
+    char deviceId[MqttIdentity::DeviceIdCapacity] = {};
+    char vehicleId[MqttIdentity::VehicleIdCapacity] = {};
+    const bool hasCommitMarker =
+        _nvsDriver.contains(security::NVS_KEY_PROVISIONING_COMPLETE);
+    const bool validCommitMarker =
+        !hasCommitMarker ||
+        (_nvsDriver.getUInt32(security::NVS_KEY_PROVISIONING_COMPLETE,
+                              commitMarker) &&
+         commitMarker == security::NVS_PROVISIONING_COMPLETE_MAGIC);
+    const bool complete =
+        _nvsDriver.getBlob(security::NVS_KEY_SECURITY_ROOT, rootKey,
+                           sizeof(rootKey)) &&
+        _nvsDriver.getBlob(security::NVS_KEY_MQTT_CREDS, &credentials,
+                           sizeof(credentials)) &&
+        _nvsDriver.getBlob(security::NVS_KEY_OTA_PUBKEY, otaPublicKey,
+                           sizeof(otaPublicKey)) &&
+        _nvsDriver.getString(security::NVS_KEY_DEVICE_ID, deviceId,
+                             sizeof(deviceId)) &&
+        _nvsDriver.getString(security::NVS_KEY_VEHICLE_ID, vehicleId,
+                             sizeof(vehicleId)) &&
+        MqttIdentity::isValidDeviceId(deviceId) &&
+        MqttIdentity::isValidVehicleId(vehicleId) && validCommitMarker;
+    std::memset(rootKey, 0, sizeof(rootKey));
+    std::memset(otaPublicKey, 0, sizeof(otaPublicKey));
     _nvsDriver.close();
-    return hasRootKey;
+    return complete;
 }
 
 bool ProvisioningService::hexToBytes(const char* hexStr, uint8_t* outBuf, std::size_t outLen) {
@@ -214,19 +247,103 @@ bool ProvisioningService::provisionDevice(const uint8_t* rootKey, std::size_t ro
                                            const uint8_t* otaPubKey, std::size_t otaPubKeyLen,
                                            const types::MqttCredentials& mqttCreds,
                                            const char* deviceId,
-                                           const char* vehicleId) {
+                                           const char* vehicleId,
+                                           const char* pendingCertificateBase64) {
     if (isProvisioned()) {
         return false; // Prevents double provisioning
     }
+    if (pendingCertificateBase64 == nullptr) {
+        return false;
+    }
+    const std::size_t certificateBase64Length =
+        std::strlen(pendingCertificateBase64);
+    std::unique_ptr<uint8_t[]> certificate(new uint8_t[2048]{});
+    std::size_t certificateLength = 2048U;
+    const bool validCertificate =
+        certificateBase64Length > 0U &&
+        certificateBase64Length <= 3072U &&
+        base64Decode(pendingCertificateBase64, certificateBase64Length,
+                     certificate.get(), certificateLength) &&
+        certificateLength == ExpectedHiveMqCertSize;
+    std::memset(certificate.get(), 0, 2048U);
+    if (!validCertificate) {
+        return false;
+    }
+    if (!_securityService.clearProvisioning()) {
+        return false;
+    }
     if (!_securityService.provision(rootKey, rootKeyLen, mqttCreds, deviceId,
                                     vehicleId)) {
+        _securityService.clearProvisioning();
         return false;
     }
     if (!storeOtaPublicKey(otaPubKey, otaPubKeyLen)) {
         _securityService.clearProvisioning();
         return false;
     }
+    if (!_nvsDriver.open(security::NVS_NAMESPACE, false)) {
+        _securityService.clearProvisioning();
+        return false;
+    }
+    const bool certificateStored = _nvsDriver.putString(
+        security::NVS_KEY_PENDING_MODEM_CERT, pendingCertificateBase64);
+    _nvsDriver.close();
+    if (!certificateStored) {
+        _securityService.clearProvisioning();
+        return false;
+    }
+    if (!_nvsDriver.open(security::NVS_NAMESPACE, false)) {
+        _securityService.clearProvisioning();
+        return false;
+    }
+    const bool committed = _nvsDriver.putUInt32(
+        security::NVS_KEY_PROVISIONING_COMPLETE,
+        security::NVS_PROVISIONING_COMPLETE_MAGIC);
+    _nvsDriver.close();
+    if (!committed) {
+        _securityService.clearProvisioning();
+        return false;
+    }
     return true;
+}
+
+bool ProvisioningService::hasPendingModemCertificate() const
+{
+    if (!_nvsDriver.isInitialized() ||
+        !_nvsDriver.open(security::NVS_NAMESPACE, true)) {
+        return false;
+    }
+    const bool present =
+        _nvsDriver.contains(security::NVS_KEY_PENDING_MODEM_CERT);
+    _nvsDriver.close();
+    return present;
+}
+
+bool ProvisioningService::loadPendingModemCertificate(
+    char* output, std::size_t outputSize) const
+{
+    if (output == nullptr || outputSize == 0U ||
+        !_nvsDriver.isInitialized() ||
+        !_nvsDriver.open(security::NVS_NAMESPACE, true)) {
+        return false;
+    }
+    const bool loaded = _nvsDriver.getString(
+        security::NVS_KEY_PENDING_MODEM_CERT, output, outputSize);
+    _nvsDriver.close();
+    return loaded;
+}
+
+bool ProvisioningService::clearPendingModemCertificate()
+{
+    if (!_nvsDriver.isInitialized() ||
+        !_nvsDriver.open(security::NVS_NAMESPACE, false)) {
+        return false;
+    }
+    const bool removed =
+        !_nvsDriver.contains(security::NVS_KEY_PENDING_MODEM_CERT) ||
+        _nvsDriver.remove(security::NVS_KEY_PENDING_MODEM_CERT);
+    _nvsDriver.close();
+    return removed;
 }
 
 }  // namespace services

@@ -1,0 +1,11 @@
+{
+	"folders": [
+		{
+			"name": "FirmwareGPS",
+			"path": "."
+		}
+	],
+	"settings": {
+		"liveServer.settings.multiRootWorkspaceName": "FirmwareGPS"
+	}
+}

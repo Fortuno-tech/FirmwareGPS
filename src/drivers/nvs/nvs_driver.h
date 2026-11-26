@@ -41,6 +41,7 @@ public:
     // -------------------------------------------------------------------------
     // INvsDriver — interface métier
     // -------------------------------------------------------------------------
+    bool contains(const char* key) override;
     bool open(const char* namespaceName, bool readOnly) override;
     void close()                                         override;
 

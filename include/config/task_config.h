@@ -113,7 +113,7 @@ constexpr uint32_t    POWER_MANAGER_TASK_STACK_WORDS = 2048;
 
 /// Connectivité réseau : tâche ConnectivityTask (propriétaire modem/GNSS).
 constexpr UBaseType_t NETWORK_SERVICE_TASK_PRIORITY = 4;
-constexpr uint32_t    NETWORK_SERVICE_TASK_STACK_WORDS = 6144;
+constexpr uint32_t    NETWORK_SERVICE_TASK_STACK_WORDS = 8192;
 
 /// Publication/commande MQTT : tâche MqttPublishTask sur le cœur réseau.
 constexpr UBaseType_t MQTT_SERVICE_TASK_PRIORITY = 4;

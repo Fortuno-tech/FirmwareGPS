@@ -33,6 +33,8 @@ public:
     bool runDiagnostics(Sim7600Diagnostics& diagnostics);
     bool getIpAddress(char* ipAddress, std::size_t ipAddressSize);
     bool isDataConnected() const;
+    bool getRadioStatus(char* response, std::size_t responseSize);
+    bool setPreferredNetworkMode(uint8_t cnmpMode);
     bool getNetworkDateTime(drivers::RtcDateTime& dateTime);
 
 private:

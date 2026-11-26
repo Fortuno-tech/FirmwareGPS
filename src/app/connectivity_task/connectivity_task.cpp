@@ -1,11 +1,13 @@
 #include "app/connectivity_task/connectivity_task.hpp"
 
 #include <cstring>
+#include <memory>
 
 #include "config/hardware_config.h"
 #include "config/network_config.h"
 #include "config/task_config.h"
 #include "app/connectivity_task/network_wait_policy.hpp"
+#include "app/connectivity_task/radio_fallback_policy.hpp"
 #include "services/security/provisioning_service.h"
 #include "core/diagnostics/task_runtime_diagnostics.h"
 #include "core/watchdog/watchdog_diagnostics.h"
@@ -22,12 +24,15 @@ ConnectivityTask::ConnectivityTask(
 	services::SecurityService& securityService,
 	drivers::RtcDriver& rtcDriver,
 	middleware::CellularMqttClient& mqttClient,
+	services::ProvisioningService& provisioningService,
 	core::Logger& logger)
 	: _sim7600Service(sim7600Service),
 	  _sim7600PowerDriver(sim7600PowerDriver),
 	  _sim7600Driver(sim7600Driver), _gpsService(gpsService),
-	  _securityService(securityService), _rtcDriver(rtcDriver),
-	  _mqttClient(mqttClient), _logger(logger),
+	  _securityService(securityService),
+	  _provisioningService(provisioningService), _rtcDriver(rtcDriver),
+	  _mqttClient(mqttClient),
+	  _logger(logger),
 	  _statusEvents(xEventGroupCreate()),
 	  _stoppedSemaphore(xSemaphoreCreateBinary()),
 	  _taskStartGate(xSemaphoreCreateBinary()), _taskHandle(nullptr),
@@ -234,13 +239,18 @@ void ConnectivityTask::run()
 	bool networkAttempted = false;
 	bool networkCheckAttempted = false;
 	bool mqttAttempted = false;
+	radio_fallback::RadioFallbackState radioFallback{};
 	bool timeSyncAttempted = false;
 	bool timeSyncSucceeded = false;
 	bool gpsAttempted = false;
 	bool gpsStarted = false;
+	bool pendingCertificateAttempted = false;
 	uint32_t lastGpsAttemptMs = 0U;
 
 	while (!_stopRequested.load(std::memory_order_acquire)) {
+		if (!_sim7600Service.isRunning()) {
+			pendingCertificateAttempted = false;
+		}
 		const bool reconnectRequested = _requests.takeReconnectRequest();
 		const uint32_t nowMs = static_cast<uint32_t>(utils::Timer::millis());
 		if (reconnectRequested) {
@@ -270,7 +280,32 @@ void ConnectivityTask::run()
 			if (!modemStarted) {
 				_logger.warn(logging::TAG_SIM7600,
 							 "initialisation modem echouee; nouvelle tentative en arriere-plan");
-			} else if (_networkEnabled.load(std::memory_order_acquire)) {
+			} else if (!pendingCertificateAttempted) {
+				pendingCertificateAttempted = true;
+				if (_provisioningService.hasPendingModemCertificate()) {
+					std::unique_ptr<char[]> certificateBase64(new char[3073]{});
+					const bool loaded =
+						_provisioningService.loadPendingModemCertificate(
+							certificateBase64.get(), 3073U);
+					const bool certificateReady = loaded &&
+						(_provisioningService.hasModemCertificate() ||
+						 _provisioningService.installModemCertificate(
+							 services::ProvisioningService::HiveMqCertFileName,
+							 services::ProvisioningService::ExpectedHiveMqCertSize,
+							 certificateBase64.get()));
+					std::memset(certificateBase64.get(), 0, 3073U);
+					if (certificateReady &&
+						_provisioningService.clearPendingModemCertificate()) {
+						_logger.info(logging::TAG_SIM7600,
+									 "certificat CA de provisioning present sur le modem");
+					} else {
+						_logger.warn(logging::TAG_SIM7600,
+									 "certificat CA de provisioning non installe; nouvelle tentative au prochain demarrage du modem");
+					}
+				}
+			}
+			if (modemStarted &&
+				_networkEnabled.load(std::memory_order_acquire)) {
 				services::Sim7600Diagnostics diagnostics{};
 				forticoConnectivityBreadcrumb =
 					core::watchdog_diagnostics::CONNECTIVITY_DIAGNOSTICS;
@@ -346,6 +381,7 @@ void ConnectivityTask::run()
 				dataConnected = false;
 			}
 			if (dataConnected && !reconnectRequested &&
+				!_mqttClient.connected() &&
 				(!networkCheckAttempted ||
 				 nowMs - lastNetworkCheckMs >= retryIntervalMs)) {
 				networkCheckAttempted = true;
@@ -371,10 +407,37 @@ void ConnectivityTask::run()
 					(!mqttAttempted ||
 					 nowMs - lastMqttAttemptMs >= retryIntervalMs)) {
 					mqttAttempted = true;
-					lastMqttAttemptMs = nowMs;
 					forticoConnectivityBreadcrumb =
 						core::watchdog_diagnostics::CONNECTIVITY_MQTT;
 					const bool connected = attemptMqttConnection();
+					lastMqttAttemptMs = utils::Timer::millis();
+					if (connected) {
+						radioFallback.recordSuccess();
+					} else {
+						char cpsi[160]{};
+						const bool hasCpsi =
+							_sim7600Service.getRadioStatus(cpsi, sizeof(cpsi));
+						const bool weakLte = hasCpsi &&
+							radio_fallback::isWeakLteSignal(cpsi);
+						radio_fallback::RadioMode nextMode =
+							radioFallback.currentMode;
+						if (radioFallback.recordFailure(weakLte, nextMode)) {
+							_logger.warn(
+								logging::TAG_SYSTEM_CONTROLLER,
+								"fallback radio -> %s (AT+CNMP=%u)",
+								radio_fallback::radioModeLabel(nextMode),
+								static_cast<unsigned int>(nextMode));
+							_mqttClient.disconnect();
+							if (_sim7600Service.setPreferredNetworkMode(
+									static_cast<uint8_t>(nextMode))) {
+								dataConnected = false;
+								// Non-blocking settle delay via millis() before re-attaching data.
+								networkAttempted = true;
+								lastNetworkAttemptMs = utils::Timer::millis();
+								mqttAttempted = false;
+							}
+						}
+					}
 					publishStatus(true, connected);
 				} else if (_mqttClient.connected()) {
 					publishStatus(true, true);

@@ -8,18 +8,50 @@ device identifier is loaded from provisioned NVS and is not the vehicle ID.
 Vehicle IDs must be 1–31 ASCII letters, digits, `_`, or `-`.
 The provisioned `deviceId` is the canonical identity used in payloads and in
 the command HMAC. It must be 1–63 ASCII letters, digits, `_`, or `-`. For a new
-device, provisioning may pass `AUTO` as the deviceId field; the firmware then
-uses `ESP32_<12-hex-digit-WIFI-STA-MAC>` and returns it as
-`PROV:DEVICE_ID:<id>`. During the serial provisioning window it also prints
-`PROV:MAC:<interface>:<address>` for the ESP32 STA Wi-Fi, AP Wi-Fi, Bluetooth,
-and Ethernet interface MACs. Those four addresses identify interfaces on one
-board; the stable deviceId uses only the factory STA MAC.
+device, the local setup page may use `AUTO` as the deviceId; the firmware then
+stores `ESP32_<12-hex-digit-WIFI-STA-MAC>`. Existing custom device IDs remain
+supported and are stored unchanged; on every boot, the same stored ID is used
+in JSON payloads and to verify command HMACs.
 
-The serial provisioning frame retains its existing field order:
-`PROV:<root-key-hex>:<ota-public-key-hex>:<deviceId-or-AUTO>:<vehicleId>:<mqtt-client-id>:<mqtt-username>:<mqtt-password>`.
-`AUTO` is a literal value in the deviceId field. Existing custom device IDs
-remain supported and are stored unchanged; on every boot, the same stored ID
-is used in JSON payloads and to verify command HMACs.
+## Initial local provisioning
+
+An unprovisioned device starts a protected Wi-Fi SoftAP and local web setup
+portal. Open `http://192.168.4.1/` in the browser; `ws://192.168.4.1:81/` is
+the page's background WebSocket connection, not a page URL. The AP accepts one
+station, serves the page on HTTP port 80, and receives configuration over
+WebSocket port 81. In this mode, the relay remains cut and only NVS and the
+portal are initialized: logger/SD, I2C, SIM7600, GNSS, application, cellular
+data, and MQTT do not start. Wi-Fi is shut down after provisioning; normal
+network/MQTT operation continues to use the SIM7600 cellular modem. The SSID
+and WPA2 password are private
+deployment values supplied in the ignored local file
+`include/config/provisioning_secrets.h`; the tracked
+`include/config/provisioning_secrets.h.example` contains placeholders only.
+The browser must authenticate the temporary WebSocket session by re-entering
+the AP password. The session expires after five minutes of inactivity or when
+the browser disconnects.
+
+After authentication, the page submits one complete JSON object containing
+`rootKeyHex`, `otaPublicKeyHex`, `deviceId`, `vehicleId`, `mqttClientId`,
+`mqttUsername`, `mqttPassword`, and `certificateBase64`. The firmware validates
+every field, persists MQTT credentials encrypted with AES-256-GCM, stages the
+validated CA in NVS with the other provisioning values, then writes
+`prov_complete` last as a commit marker. A partial write does not allow the
+application or network operation to start.
+Existing complete records without the marker remain compatible. Secrets are not echoed
+to the browser, serial console, or firmware logs. The serial provisioning
+frame for root/MQTT credentials is no longer accepted; the short serial
+maintenance window retains only the existing RFID and modem-certificate
+administration commands.
+
+The operator selects the repository's public
+`tools/certificates/hivemq-ca.pem`; the page sends its normalized PEM bytes as
+Base64 in the configuration WebSocket message. The firmware checks its size
+and SHA-256 against the expected CA before staging it. After reboot,
+ConnectivityTask checks for `hivemq-ca.pem` on the SIM7600 and installs the
+staged copy if it is missing. The staging value is removed only after the
+certificate is confirmed present; the certificate is ultimately stored on the
+modem.
 
 ## Topics, QoS, and retain
 

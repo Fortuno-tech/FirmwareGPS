@@ -16,6 +16,13 @@ public:
 
     void setInitialized(bool val) { _initialized = val; }
     bool isInitialized() const override { return _initialized; }
+    bool contains(const char* key) override {
+        if (!_open || key == nullptr) return false;
+        const std::string fullKey = _currentNamespace + ":" + key;
+        return _stringStore.find(fullKey) != _stringStore.end() ||
+               _uintStore.find(fullKey) != _uintStore.end() ||
+               _blobStore.find(fullKey) != _blobStore.end();
+    }
 
     bool open(const char* namespaceName, bool readOnly) override {
         if (!_initialized) return false;

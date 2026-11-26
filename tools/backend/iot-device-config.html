@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f6fa">
+  <title>Configuration du boîtier IoT</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: "Outfit", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #0f172a;
+      background: #f4f6fa;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+      -webkit-font-smoothing: antialiased;
+      --primary: #0ea5e9;
+      --primary-dark: #0284c7;
+      --border: #e2e8f0;
+      --muted: #64748b;
+      --surface: #fff;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      min-width: 320px;
+      min-height: 100vh;
+      margin: 0;
+      padding: 48px 24px;
+      background: #f4f6fa;
+    }
+
+    main {
+      width: min(100%, 920px);
+      margin: 0 auto;
+    }
+
+    .page-header {
+      margin-bottom: 24px;
+    }
+
+    .eyebrow {
+      margin: 0 0 8px;
+      color: var(--primary-dark);
+      font-size: 13px;
+      font-weight: 650;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(26px, 4vw, 34px);
+      font-weight: 650;
+      letter-spacing: -0.035em;
+      line-height: 1.2;
+    }
+
+    .page-description {
+      max-width: 640px;
+      margin: 10px 0 0;
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.55;
+    }
+
+    .status-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+      padding: 14px 18px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface);
+      box-shadow: 0 1px 3px rgb(15 23 42 / 4%);
+    }
+
+    #status {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 560;
+      color: #1e293b;
+    }
+
+    .ws-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .ws-controls input {
+      width: 190px;
+      min-height: 36px;
+      padding: 6px 10px;
+      font-size: 13px;
+    }
+
+    .btn-secondary {
+      min-height: 36px;
+      padding: 0 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      background: #f8fafc;
+      color: #0f172a;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .form-sections {
+      display: grid;
+      gap: 18px;
+    }
+
+    .section-card {
+      padding: 24px;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      background: var(--surface);
+      box-shadow: 0 1px 3px rgb(15 23 42 / 4%);
+    }
+
+    .section-heading {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+
+    .section-icon {
+      display: grid;
+      width: 42px;
+      height: 42px;
+      flex: 0 0 42px;
+      place-items: center;
+      border-radius: 12px;
+      background: #e0f2fe;
+      color: var(--primary-dark);
+    }
+
+    .section-icon svg {
+      width: 21px;
+      height: 21px;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 620;
+      line-height: 1.4;
+    }
+
+    .section-description {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .fields {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px 16px;
+    }
+
+    .fields.credentials {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .field {
+      min-width: 0;
+    }
+
+    .field.full {
+      grid-column: 1 / -1;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 7px;
+      color: #334155;
+      font-size: 13px;
+      font-weight: 560;
+    }
+
+    .input-wrap {
+      position: relative;
+    }
+
+    .input-icon {
+      position: absolute;
+      top: 50%;
+      left: 13px;
+      width: 18px;
+      height: 18px;
+      color: #64748b;
+      pointer-events: none;
+      transform: translateY(-50%);
+    }
+
+    input {
+      width: 100%;
+      min-height: 48px;
+      padding: 11px 13px 11px 41px;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      outline: none;
+      background: var(--surface);
+      color: #0f172a;
+      font: inherit;
+      font-size: 14px;
+      transition: border-color 140ms ease, box-shadow 140ms ease;
+    }
+
+    input[type="file"] {
+      padding: 11px 13px;
+    }
+
+    input::placeholder {
+      color: #94a3b8;
+      opacity: 1;
+    }
+
+    input:hover {
+      border-color: #94a3b8;
+    }
+
+    input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgb(14 165 233 / 18%);
+    }
+
+    .form-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-top: 20px;
+      padding: 16px 18px;
+      border: 1px solid #bfdbfe;
+      border-radius: 12px;
+      background: #eff6ff;
+    }
+
+    .form-note {
+      margin: 0;
+      color: #475569;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    button.btn-primary {
+      min-height: 44px;
+      flex: 0 0 auto;
+      padding: 0 18px;
+      border: 0;
+      border-radius: 10px;
+      background: var(--primary);
+      color: white;
+      font: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button.btn-primary:hover:not(:disabled) {
+      background: var(--primary-dark);
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.55;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    @media (max-width: 700px) {
+      body {
+        padding: 28px 16px;
+      }
+
+      .fields,
+      .fields.credentials {
+        grid-template-columns: 1fr;
+      }
+
+      .section-card {
+        padding: 20px;
+      }
+
+      .form-footer {
+        align-items: stretch;
+        flex-direction: column;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="page-header">
+      <p class="eyebrow">Gestion de la flotte</p>
+      <h1>Configuration d’un boîtier IoT</h1>
+      <p class="page-description">
+        Renseignez les informations du boîtier et ses identifiants de connexion au broker MQTT.
+      </p>
+    </header>
+
+    <div class="status-bar">
+      <p id="status">Connexion au boîtier…</p>
+      <div class="ws-controls">
+        <input id="wsHost" type="text" value="192.168.4.1" aria-label="Adresse IP du boîtier" title="Adresse IP du boîtier ESP32">
+        <button type="button" id="reconnectButton" class="btn-secondary">Reconnecter</button>
+      </div>
+    </div>
+
+    <form id="setup" autocomplete="off">
+      <section id="login" class="section-card" aria-labelledby="login-heading" hidden>
+        <div class="section-heading">
+          <span class="section-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="10" width="16" height="11" rx="2"></rect>
+              <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"></path>
+            </svg>
+          </span>
+          <div>
+            <h2 id="login-heading">Ouverture de session</h2>
+            <p class="section-description">Utilisez le mot de passe privé du point d’accès Wi-Fi de configuration.</p>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="sessionPassword">Mot de passe temporaire de session</label>
+          <div class="input-wrap">
+            <svg class="input-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="10" width="16" height="11" rx="2"></rect>
+              <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"></path>
+            </svg>
+            <input id="sessionPassword" type="password" placeholder="Mot de passe de session" autocomplete="current-password">
+          </div>
+        </div>
+
+        <footer class="form-footer">
+          <p class="form-note">La session reste active pendant 45 minutes d’inactivité.</p>
+          <button type="button" id="loginButton" class="btn-primary">Ouvrir la session</button>
+        </footer>
+      </section>
+
+      <div id="configuration" class="form-sections" hidden>
+        <section class="section-card" aria-labelledby="device-heading">
+          <div class="section-heading">
+            <span class="section-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="4" width="16" height="16" rx="2"></rect>
+                <path d="M9 9h6v6H9zM9 2v2m6-2v2M9 20v2m6-2v2M2 9h2m-2 6h2m16-6h2m-2 6h2"></path>
+              </svg>
+            </span>
+            <div>
+              <h2 id="device-heading">Boîtier IoT</h2>
+              <p class="section-description">Identifiez le boîtier à ajouter à la flotte.</p>
+            </div>
+          </div>
+
+          <div class="fields">
+            <div class="field">
+              <label for="device-serial">Numéro de série</label>
+              <div class="input-wrap">
+                <svg class="input-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 5h16v14H4zM8 9h8M8 12h8M8 15h4"></path>
+                </svg>
+                <input id="device-serial" name="device_serial" type="text" placeholder="Ex. SN-004821" maxlength="63" autocomplete="off" required>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="imei">IMEI</label>
+              <div class="input-wrap">
+                <svg class="input-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="6" y="2.5" width="12" height="19" rx="2"></rect>
+                  <path d="M10 5h4M10 18.5h4"></path>
+                </svg>
+                <input id="imei" name="imei" type="text" inputmode="numeric" placeholder="Ex. 356938035643809" maxlength="20" autocomplete="off">
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="firmware">Version firmware</label>
+              <div class="input-wrap">
+                <svg class="input-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="5" y="5" width="14" height="14" rx="2"></rect>
+                  <path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"></path>
+                </svg>
+                <input id="firmware" name="firmware_version" type="text" placeholder="Ex. 2.4.1" maxlength="50" autocomplete="off">
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="section-card" aria-labelledby="broker-heading">
+          <div class="section-heading">
+            <span class="section-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3 4.5 7v5c0 4.5 3.2 7.6 7.5 9 4.3-1.4 7.5-4.5 7.5-9V7L12 3z"></path>
+                <path d="M9.5 12.2 11.2 14l3.5-3.8"></path>
+              </svg>
+            </span>
+            <div>
+              <h2 id="broker-heading">Accès au broker MQTT</h2>
+              <p class="section-description">Identifiants utilisés par le boîtier pour se connecter au broker.</p>
+            </div>
+          </div>
+
+          <div class="fields credentials">
+            <div class="field">
+              <label for="broker-username">Username</label>
+              <div class="input-wrap">
+                <svg class="input-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="8" r="4"></circle>
+                  <path d="M4 21a8 8 0 0 1 16 0"></path>
+                </svg>
+                <input id="broker-username" name="broker_username" type="text" placeholder="Nom d’utilisateur broker" maxlength="63" autocomplete="off" required>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="broker-password">Mot de passe</label>
+              <div class="input-wrap">
+                <svg class="input-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="4" y="10" width="16" height="11" rx="2"></rect>
+                  <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"></path>
+                </svg>
+                <input id="broker-password" name="broker_password" type="password" placeholder="Mot de passe broker" maxlength="95" autocomplete="new-password" required>
+              </div>
+            </div>
+
+            <div class="field full">
+              <label for="certificateFile">Certificat CA HiveMQ (.pem) — optionnel (intégré par défaut)</label>
+              <input id="certificateFile" type="file" accept=".pem,text/plain">
+            </div>
+          </div>
+        </section>
+
+        <footer class="form-footer">
+          <p class="form-note">Les clés HMAC et OTA sont injectées et stockées en mémoire NVS côté boîtier, puis transmises au logiciel à la confirmation.</p>
+          <button id="submitButton" type="submit" class="btn-primary" disabled>Enregistrer la configuration</button>
+        </footer>
+      </div>
+    </form>
+  </main>
+
+  <script>
+    (() => {
+      const status = document.querySelector('#status');
+      const login = document.querySelector('#login');
+      const config = document.querySelector('#configuration');
+      const form = document.querySelector('#setup');
+      const submit = document.querySelector('#submitButton');
+      const certificateFile = document.querySelector('#certificateFile');
+      const wsHostInput = document.querySelector('#wsHost');
+      const reconnectButton = document.querySelector('#reconnectButton');
+      const loginButton = document.querySelector('#loginButton');
+      const sessionPasswordInput = document.querySelector('#sessionPassword');
+      const firmwareInput = document.querySelector('#firmware');
+
+      let socket = null;
+      let closeReason = '';
+
+      function resolveDefaultWsHost() {
+        const queryHost = new URLSearchParams(window.location.search).get('host');
+        if (queryHost) {
+          return queryHost.trim();
+        }
+        const host = window.location.hostname;
+        if (host && host !== 'localhost' && host !== '127.0.0.1' && window.location.protocol !== 'file:') {
+          return host;
+        }
+        return '192.168.4.1';
+      }
+
+      function connectWebSocket() {
+        if (socket) {
+          closeReason = 'reconnect';
+          try {
+            socket.close();
+          } catch {}
+        }
+        closeReason = '';
+        const host = (wsHostInput.value || '192.168.4.1').trim();
+        status.textContent = `Connexion à ws://${host}:81/…`;
+
+        socket = new WebSocket(`ws://${host}:81/`);
+
+        socket.onopen = () => {
+          status.textContent = 'Connexion au point d’accès établie.';
+        };
+
+        socket.onmessage = (event) => {
+          let m;
+          try {
+            m = JSON.parse(event.data);
+          } catch {
+            return;
+          }
+
+          if (m.type === 'auth_required') {
+            login.hidden = false;
+            config.hidden = true;
+            status.textContent = 'Authentification temporaire requise.';
+          } else if (m.type === 'authenticated') {
+            login.hidden = true;
+            config.hidden = false;
+            if (m.firmwareVersion) {
+              firmwareInput.value = m.firmwareVersion;
+              firmwareInput.readOnly = true;
+            }
+            status.textContent = 'Session ouverte. Saisissez les informations et le certificat CA.';
+            submit.disabled = false;
+          } else if (m.type === 'session_expired') {
+            closeReason = 'expired';
+            status.textContent = 'Session expirée après 45 min d’inactivité. Rechargez la page ou reconnectez.';
+            submit.disabled = true;
+          } else if (m.type === 'error') {
+            if (m.code === 'AUTH_FAILED') {
+              closeReason = 'auth_failed';
+              status.textContent = 'Mot de passe incorrect — connexion refusée. Reconnectez et réessayez.';
+            } else if (m.code === 'CERTIFICATE_INVALID') {
+              status.textContent = 'Certificat incorrect. Sélectionnez tools/certificates/hivemq-ca.pem.';
+              if (!config.hidden) submit.disabled = false;
+            } else {
+              status.textContent = m.reason ? `Échec (${m.code}) : ${m.reason}` : 'Échec : vérifiez la saisie et réessayez.';
+              if (!config.hidden) submit.disabled = false;
+            }
+          } else if (m.type === 'saved') {
+            closeReason = 'saved';
+            status.textContent = 'Configuration enregistrée avec succès. Le boîtier redémarre.';
+            // Événement JS pour permettre au logiciel hôte de récupérer deviceId, rootKeyHex et otaPublicKeyHex
+            window.dispatchEvent(new CustomEvent('fortico:provisioned', { detail: m }));
+            form.reset();
+            submit.disabled = true;
+          }
+        };
+
+        socket.onerror = () => {
+          if (!closeReason) {
+            status.textContent = `Impossible de joindre ws://${host}:81/ — vérifiez la connexion au Wi-Fi du boîtier.`;
+          }
+        };
+
+        socket.onclose = (event) => {
+          submit.disabled = true;
+          if (closeReason) {
+            return;
+          }
+          status.textContent = `Connexion perdue (code ${event.code}). Rechargez la page ou cliquez sur Reconnecter.`;
+        };
+      }
+
+      function sendAuth() {
+        if (!socket || socket.readyState !== WebSocket.OPEN || !sessionPasswordInput.value) {
+          return;
+        }
+        socket.send(JSON.stringify({ type: 'authenticate', password: sessionPasswordInput.value }));
+        sessionPasswordInput.value = '';
+        status.textContent = 'Authentification…';
+      }
+
+      loginButton.onclick = sendAuth;
+      sessionPasswordInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          sendAuth();
+        }
+      });
+
+      reconnectButton.onclick = connectWebSocket;
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (!socket || socket.readyState !== WebSocket.OPEN || submit.disabled) {
+          return;
+        }
+
+        const file = certificateFile.files[0];
+        submit.disabled = true;
+        status.textContent = 'Validation et enregistrement…';
+
+        const data = Object.fromEntries(new FormData(form).entries());
+        if (typeof data.device_serial === 'string') {
+          data.device_serial = data.device_serial.trim();
+        }
+        if (typeof data.broker_username === 'string') {
+          data.broker_username = data.broker_username.trim();
+        }
+        if (file) {
+          let pem = (await file.text()).replace(/\r\n?/g, '\n');
+          if (!pem.startsWith('-----BEGIN CERTIFICATE-----') || !pem.trimEnd().endsWith('-----END CERTIFICATE-----')) {
+            status.textContent = 'Le fichier sélectionné ne semble pas être un certificat PEM.';
+            submit.disabled = false;
+            return;
+          }
+
+          const bytes = new TextEncoder().encode(pem);
+          let binary = '';
+          for (const byte of bytes) {
+            binary += String.fromCharCode(byte);
+          }
+
+          data.certificateBase64 = btoa(binary);
+          pem = '';
+          binary = '';
+        }
+
+        socket.send(JSON.stringify(data));
+        for (const input of form.querySelectorAll('input')) {
+          if (input.type !== 'file') {
+            input.value = '';
+          }
+        }
+        certificateFile.value = '';
+      });
+
+      wsHostInput.value = resolveDefaultWsHost();
+      connectWebSocket();
+    })();
+  </script>
+</body>
+</html>

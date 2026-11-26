@@ -73,6 +73,16 @@ bool Sim7600Service::isDataConnected() const
     return isRunning() && _driver.isDataConnected();
 }
 
+bool Sim7600Service::getRadioStatus(char* response, std::size_t responseSize)
+{
+    return isRunning() && _driver.getRadioStatus(response, responseSize);
+}
+
+bool Sim7600Service::setPreferredNetworkMode(uint8_t cnmpMode)
+{
+    return isRunning() && _driver.setPreferredNetworkMode(cnmpMode);
+}
+
 bool Sim7600Service::getNetworkDateTime(drivers::RtcDateTime& dateTime)
 {
     return isDataConnected() && _driver.getNetworkDateTime(dateTime);

@@ -226,6 +226,12 @@ bool NvsDriver::open(const char* namespaceName, bool readOnly)
     return true;
 }
 
+bool NvsDriver::contains(const char* key)
+{
+    return _namespaceOpen && key != nullptr &&
+        _nvsHal.contains(_currentNamespace, key);
+}
+
 // ----------------------------------------------------------------------------
 
 void NvsDriver::close()

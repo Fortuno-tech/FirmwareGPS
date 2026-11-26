@@ -290,6 +290,20 @@ bool Sim7600Driver::sendCommandUntil(const char* command,
 				}
 			}
 		}
+		const char* cmqttconnect = std::strstr(response, "+CMQTTCONNECT:");
+		if (cmqttconnect != nullptr &&
+			(std::strchr(cmqttconnect, '\n') != nullptr ||
+			 std::strchr(cmqttconnect, '\r') != nullptr)) {
+			unsigned int client = 0U;
+			unsigned int err = 0U;
+			if (std::sscanf(cmqttconnect, "+CMQTTCONNECT: %u,%u",
+							&client, &err) == 2 &&
+				err != 0U) {
+				_lastCommandFailure = CommandFailure::ERROR_RESPONSE;
+				unlockTransaction();
+				return false;
+			}
+		}
 		if (std::strstr(response, completionToken) != nullptr) {
 			unlockTransaction();
 			return true;
@@ -606,10 +620,38 @@ bool Sim7600Driver::hasOperator()
 bool Sim7600Driver::hasRadioService()
 {
 	char response[160]{};
-	return sendDiagnosticCommand("AT+CPSI?", response, sizeof(response),
-							 hardware::SIM7600_AT_TIMEOUT_LONG_MS) &&
+	return getRadioStatus(response, sizeof(response)) &&
 		std::strstr(response, "+CPSI:") != nullptr &&
 		std::strstr(response, "NO SERVICE") == nullptr;
+}
+
+bool Sim7600Driver::getRadioStatus(char* response, std::size_t responseSize)
+{
+	if (response == nullptr || responseSize == 0U) return false;
+	response[0] = '\0';
+	const bool ok = sendDiagnosticCommand("AT+CPSI?", response, responseSize,
+							 hardware::SIM7600_AT_TIMEOUT_LONG_MS);
+	if (ok) {
+		Serial.printf("[SIM7600] Radio (AT+CPSI?): %s\n", response);
+	}
+	return ok;
+}
+
+bool Sim7600Driver::setPreferredNetworkMode(uint8_t cnmpMode)
+{
+	if (!_initialized || !_active) return false;
+	char command[24]{};
+	char response[64]{};
+	std::snprintf(command, sizeof(command), "AT+CNMP=%u",
+				  static_cast<unsigned int>(cnmpMode));
+	const bool ok = sendCommand(command, response, sizeof(response),
+								hardware::SIM7600_AT_TIMEOUT_LONG_MS);
+	if (ok) {
+		_dataConnected = false;
+	}
+	Serial.printf("[SIM7600] Mode radio (%s): %s\n", command,
+				  ok ? "ok" : "echec");
+	return ok;
 }
 
 bool Sim7600Driver::isPacketAttached()

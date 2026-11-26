@@ -12,19 +12,21 @@
 
 #include "app/connectivity_task/connectivity_request_mailbox.h"
 #include "core/logger/logger.h"
+#include "interfaces/icertificate_provisioner.h"
 #include "core/watchdog/watchdog.h"
 #include "drivers/rtc/rtc_driver.h"
 #include "drivers/sim7600/sim7600_driver.h"
 #include "drivers/sim7600/sim7600_power_driver.h"
 #include "middleware/mqtt_client/cellular_mqtt_client.h"
 #include "services/gps/gps_service.h"
+#include "services/security/provisioning_service.h"
 #include "services/security/security_service.h"
 #include "services/sim7600/sim7600_service.h"
 
 namespace fortico {
 namespace app {
 
-class ConnectivityTask {
+class ConnectivityTask : public interfaces::ICertificateProvisioner {
 public:
 	ConnectivityTask(drivers::Sim7600PowerDriver& sim7600PowerDriver,
 					 drivers::Sim7600Driver& sim7600Driver,
@@ -33,6 +35,7 @@ public:
 					 services::SecurityService& securityService,
 					 drivers::RtcDriver& rtcDriver,
 					 middleware::CellularMqttClient& mqttClient,
+					 services::ProvisioningService& provisioningService,
 					 core::Logger& logger);
 
 	bool start(bool enableNetwork = true);
@@ -41,10 +44,10 @@ public:
 	void requestReconnect();
 	bool networkConnected() const;
 	bool mqttConnected() const;
-	bool hasModemCertificate(const char* certificateName);
+	bool hasModemCertificate(const char* certificateName) override;
 	bool installModemCertificate(const char* certificateName,
 								 std::size_t expectedSize,
-								 const char* base64Data);
+								 const char* base64Data) override;
 
 private:
 	enum class ProvisioningOperation : uint8_t {
@@ -82,6 +85,7 @@ private:
 	drivers::Sim7600Driver& _sim7600Driver;
 	services::GpsService& _gpsService;
 	services::SecurityService& _securityService;
+	services::ProvisioningService& _provisioningService;
 	drivers::RtcDriver& _rtcDriver;
 	middleware::CellularMqttClient& _mqttClient;
 	core::Logger& _logger;

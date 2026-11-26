@@ -27,6 +27,41 @@ Before each test, record the initial relay state, connectivity state, RTC
 state, SD contents/capacity, and persisted command/outbox state as applicable.
 Restore the baseline between cases.
 
+For initial-provisioning tests, use a recoverable unprovisioned test unit and
+the team's locally supplied AP credentials. Do not copy those credentials,
+provisioning payloads, MQTT passwords, or keys into logs or screenshots.
+
+### HIL-00 — Protected web provisioning
+
+- **Preconditions / procedure:** Use a recoverable, unprovisioned test unit
+  with an isolated relay/load simulator. Configure local-only AP credentials,
+  power the board, and verify that the setup portal is available at
+  `http://192.168.4.1/` (not by navigating to its WebSocket URL). Connect one
+  station, then attempt a second. Complete
+  the temporary WebSocket authentication. Select the approved test copy of
+  `tools/certificates/hivemq-ca.pem` and submit valid test configuration.
+  Repeat on a separate test run with an invalid field and with power removed
+  before the commit marker is written, if the fixture permits.
+- **Expected result:** The unprovisioned board keeps the relay safe and starts
+  only NVS and the protected portal; logger/SD, I2C, SIM7600, application,
+  GNSS, cellular data, and MQTT remain inactive. The validated certificate is
+  staged with the configuration. After reboot, ConnectivityTask checks or
+  installs the CA from its modem-owner context and clears the staged value only
+  after successful installation.
+  The WPA2 AP admits at most one station;
+  a wrong session password is rejected and disconnects the client. Invalid or
+  incomplete configuration is not committed. Only the expected CA is accepted.
+  A successful configuration
+  writes its completion marker last, sends a generic success response, stops
+  the AP, and restarts. On the next boot the application starts; Wi-Fi remains
+  disabled and the cellular modem remains the runtime transport. No secret
+  appears in serial, WebSocket responses, or logs.
+- **Measurements to record:** Portal availability and client limit;
+  authentication and validation outcomes; NVS state before/after; task and
+  relay state during setup; Wi-Fi state after reboot; redacted logs and
+  restart behavior.
+- **Result:** ____________________
+
 For MQTT command tests, use the documented `fleet/<vehicle-id>/cmd` topic and
 payload contract in [MQTT command authentication](mqtt-command-security.md).
 Commands must have a valid test-device HMAC and increasing sequence unless the
@@ -186,8 +221,8 @@ FIFO replay behavior described in [Telemetry outbox](telemetry-outbox.md).
 - **Preconditions / procedure:** Use a test device with a known test
   allowlist and a test badge not currently enrolled. Verify the badge is denied
   and does not authorize `ENGINE_ON`. Enroll it only through the approved
-  controlled local serial provisioning workflow on an already provisioned
-  device: during its 5-second post-start serial window at 115200 baud, send
+  controlled local serial maintenance workflow on an already provisioned
+  device: during its 15-second post-start serial window at 115200 baud, send
   `PROV:RFID:ADD:<test-UID>` with the test badge UID. Verify the `ADDED`
   response, then present the badge again. During a fresh post-start window,
   send `PROV:RFID:REMOVE:<test-UID>` and verify the `REMOVED` response; present

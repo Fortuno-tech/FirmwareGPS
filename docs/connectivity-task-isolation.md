@@ -66,10 +66,13 @@ when dispatching network events, is bounded to 100 ms. A timeout there returns
 without changing the subscription table or dispatching that event.
 
 One unbounded boot hold remains outside network I/O: while the device is
-unprovisioned, `main` remains in its provisioning/HALT loop with a 100 ms
-delay, serial provisioning checks, and the relay held cut. It intentionally
-has no deadline so missing credentials cannot start the engine; it does not
-wait on ConnectivityTask, UART, MQTT, or a mutex. Persistent scheduler,
+unprovisioned, `main` runs the local protected WebSocket setup portal with a
+short cooperative delay and the relay held cut. Logger/SD, I2C, ConnectivityTask,
+modem, GNSS, cellular data, MQTT, and application tasks are not started in this
+mode. The portal stages the validated CA in NVS; after the configuration
+commit and reboot, ConnectivityTask checks or installs it from its modem-owner
+context and removes the staged copy only on success. The portal hold has no
+deadline so missing credentials cannot start the engine. Persistent scheduler,
 EventBus, ConnectivityTask, and MQTT task loops also have no fixed lifetime,
 but their blocking queue/notification waits and idle delays are bounded.
 

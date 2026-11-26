@@ -95,7 +95,7 @@ request a relay cut; `KILL` is accepted only with a valid, fresh GPS fix and
 reported speed at or below 0.5 km/h.
 
 New firmware no longer seeds a shared RFID UID. Badge records can be added or
-removed through either the local serial provisioning window or signed,
+removed through either the local serial maintenance window or signed,
 non-retained MQTT commands. Remote badge changes use the same per-device
 root-key HMAC and anti-replay sequence as other commands; backend authorization
 and broker ACLs must therefore restrict who may issue them. Successful

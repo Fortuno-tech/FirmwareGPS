@@ -2,6 +2,7 @@
 
 #ifdef ESP32_TARGET
 #include <Preferences.h>
+#include <nvs.h>
 #endif
 
 namespace fortico {
@@ -33,20 +34,26 @@ bool NvsHal::read(const char* nameSpace, const char* key, uint8_t* buffer, size_
     if (nameSpace == nullptr || key == nullptr || buffer == nullptr || length == nullptr || *length == 0U) {
         return false;
     }
-    Preferences preferences;
-    if (!preferences.begin(nameSpace, true) || !preferences.isKey(key)) {
-        preferences.end();
+    nvs_handle_t handle;
+    if (nvs_open(nameSpace, NVS_READONLY, &handle) != ESP_OK) {
         return false;
     }
-    const size_t storedLength = preferences.getBytesLength(key);
+    size_t storedLength = 0U;
+    const esp_err_t lengthResult =
+        nvs_get_blob(handle, key, nullptr, &storedLength);
+    if (lengthResult != ESP_OK) {
+        nvs_close(handle);
+        return false;
+    }
     if (storedLength > *length) {
         *length = storedLength;
-        preferences.end();
+        nvs_close(handle);
         return false;
     }
-    const bool read = preferences.getBytes(key, buffer, storedLength) == storedLength;
+    const bool read =
+        nvs_get_blob(handle, key, buffer, &storedLength) == ESP_OK;
     *length = storedLength;
-    preferences.end();
+    nvs_close(handle);
     return read;
 #else
     (void)nameSpace;
@@ -55,6 +62,27 @@ bool NvsHal::read(const char* nameSpace, const char* key, uint8_t* buffer, size_
     if (length != nullptr) {
         *length = 0U;
     }
+    return false;
+#endif
+}
+
+bool NvsHal::contains(const char* nameSpace, const char* key) {
+#ifdef ESP32_TARGET
+    if (nameSpace == nullptr || key == nullptr) {
+        return false;
+    }
+    nvs_handle_t handle;
+    if (nvs_open(nameSpace, NVS_READONLY, &handle) != ESP_OK) {
+        return false;
+    }
+    size_t storedLength = 0U;
+    const bool present =
+        nvs_get_blob(handle, key, nullptr, &storedLength) == ESP_OK;
+    nvs_close(handle);
+    return present;
+#else
+    (void)nameSpace;
+    (void)key;
     return false;
 #endif
 }

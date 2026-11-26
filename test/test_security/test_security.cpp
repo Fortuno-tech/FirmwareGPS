@@ -13,6 +13,34 @@ namespace {
 
 test::MockNvsDriver g_mockNvs;
 
+void seedProvisioningRecord(bool includeMarker, uint32_t markerValue)
+{
+    uint8_t rootKey[services::ProvisioningService::RootKeySize] = {0xA1U};
+    uint8_t otaKey[services::ProvisioningService::OtaPubKeySize] = {0xB2U};
+    uint8_t encryptedCredentials[
+        services::SecurityService::GcmNonceSize +
+        sizeof(types::MqttCredentials) +
+        services::SecurityService::GcmTagSize] = {};
+
+    TEST_ASSERT_TRUE(g_mockNvs.open(security::NVS_NAMESPACE, false));
+    TEST_ASSERT_TRUE(g_mockNvs.putBlob(
+        security::NVS_KEY_SECURITY_ROOT, rootKey, sizeof(rootKey)));
+    TEST_ASSERT_TRUE(g_mockNvs.putBlob(
+        security::NVS_KEY_MQTT_CREDS, encryptedCredentials,
+        sizeof(encryptedCredentials)));
+    TEST_ASSERT_TRUE(g_mockNvs.putBlob(
+        security::NVS_KEY_OTA_PUBKEY, otaKey, sizeof(otaKey)));
+    TEST_ASSERT_TRUE(g_mockNvs.putString(
+        security::NVS_KEY_DEVICE_ID, "ESP32_TEST_DEVICE"));
+    TEST_ASSERT_TRUE(g_mockNvs.putString(
+        security::NVS_KEY_VEHICLE_ID, "VEHICLE_TEST"));
+    if (includeMarker) {
+        TEST_ASSERT_TRUE(g_mockNvs.putUInt32(
+            security::NVS_KEY_PROVISIONING_COMPLETE, markerValue));
+    }
+    g_mockNvs.close();
+}
+
 }  // namespace
 
 void setUp() {
@@ -141,11 +169,85 @@ void test_provisioning_service_certificate_validation() {
     TEST_ASSERT_FALSE(provService.installModemCertificate("hivemq-ca.pem", 1939, "not-valid-base64!"));
 }
 
+void test_provisioning_requires_complete_configuration() {
+    services::SecurityService security(g_mockNvs);
+    services::ProvisioningService provisioning(security, g_mockNvs);
+
+    TEST_ASSERT_TRUE(g_mockNvs.open(security::NVS_NAMESPACE, false));
+    uint8_t rootKey[services::ProvisioningService::RootKeySize] = {0xA1U};
+    TEST_ASSERT_TRUE(g_mockNvs.putBlob(
+        security::NVS_KEY_SECURITY_ROOT, rootKey, sizeof(rootKey)));
+    g_mockNvs.close();
+    TEST_ASSERT_FALSE(provisioning.isProvisioned());
+}
+
+void test_provisioning_accepts_complete_legacy_record() {
+    seedProvisioningRecord(false, 0U);
+    services::SecurityService security(g_mockNvs);
+    services::ProvisioningService provisioning(security, g_mockNvs);
+
+    TEST_ASSERT_TRUE(provisioning.isProvisioned());
+}
+
+void test_pending_modem_certificate_staging_access() {
+    services::SecurityService security(g_mockNvs);
+    services::ProvisioningService provisioning(security, g_mockNvs);
+
+    TEST_ASSERT_FALSE(provisioning.hasPendingModemCertificate());
+    TEST_ASSERT_TRUE(g_mockNvs.open(security::NVS_NAMESPACE, false));
+    TEST_ASSERT_TRUE(g_mockNvs.putString(
+        security::NVS_KEY_PENDING_MODEM_CERT, "QUJD"));
+    g_mockNvs.close();
+
+    TEST_ASSERT_TRUE(provisioning.hasPendingModemCertificate());
+    char certificate[8]{};
+    TEST_ASSERT_TRUE(provisioning.loadPendingModemCertificate(
+        certificate, sizeof(certificate)));
+    TEST_ASSERT_EQUAL_STRING("QUJD", certificate);
+    TEST_ASSERT_TRUE(provisioning.clearPendingModemCertificate());
+    TEST_ASSERT_FALSE(provisioning.hasPendingModemCertificate());
+}
+
+void test_provisioning_rejects_invalid_commit_marker() {
+    seedProvisioningRecord(
+        true, security::NVS_PROVISIONING_COMPLETE_MAGIC + 1U);
+    services::SecurityService security(g_mockNvs);
+    services::ProvisioningService provisioning(security, g_mockNvs);
+
+    TEST_ASSERT_FALSE(provisioning.isProvisioned());
+}
+
 void test_boot_security_state() {
     TEST_ASSERT_TRUE(fortico::security::bootSecurityStateOk(true, true));
     TEST_ASSERT_FALSE(fortico::security::bootSecurityStateOk(false, true));
     TEST_ASSERT_FALSE(fortico::security::bootSecurityStateOk(true, false));
     TEST_ASSERT_FALSE(fortico::security::bootSecurityStateOk(false, false));
+}
+
+void test_reprovisioning_blocked_until_cleared() {
+    seedProvisioningRecord(
+        true, security::NVS_PROVISIONING_COMPLETE_MAGIC);
+    services::SecurityService security(g_mockNvs);
+    services::ProvisioningService provisioning(security, g_mockNvs);
+
+    TEST_ASSERT_TRUE(provisioning.isProvisioned());
+
+    // Double provisioning must be rejected while provisioned state is intact.
+    const uint8_t rootKey[services::ProvisioningService::RootKeySize] = {0x11U};
+    const uint8_t otaKey[services::ProvisioningService::OtaPubKeySize] = {0x22U};
+    types::MqttCredentials creds{};
+    std::strncpy(creds.clientId, "FRT-000002", sizeof(creds.clientId) - 1U);
+    std::strncpy(creds.username, "user2", sizeof(creds.username) - 1U);
+    std::strncpy(creds.password, "pass2", sizeof(creds.password) - 1U);
+    char validCertB64[2590]{};
+    // Even before cert validation or after it, already-provisioned returns false.
+    TEST_ASSERT_FALSE(provisioning.provisionDevice(
+        rootKey, sizeof(rootKey), otaKey, sizeof(otaKey),
+        creds, "FRT-000002", "FRT-000002", validCertB64));
+
+    // Clearing provisioning resets the provisioned flag so a new cycle can start.
+    TEST_ASSERT_TRUE(security.clearProvisioning());
+    TEST_ASSERT_FALSE(provisioning.isProvisioned());
 }
 
 int main() {
@@ -158,8 +260,13 @@ int main() {
     RUN_TEST(test_provisioning_service_hex_to_bytes);
     RUN_TEST(test_provisioning_service_base64_decode);
     RUN_TEST(test_provisioning_service_certificate_validation);
+    RUN_TEST(test_provisioning_requires_complete_configuration);
+    RUN_TEST(test_provisioning_accepts_complete_legacy_record);
+    RUN_TEST(test_pending_modem_certificate_staging_access);
+    RUN_TEST(test_provisioning_rejects_invalid_commit_marker);
     RUN_TEST(test_ota_key_store);
     RUN_TEST(test_boot_security_state);
+    RUN_TEST(test_reprovisioning_blocked_until_cleared);
 
     return UNITY_END();
 }
