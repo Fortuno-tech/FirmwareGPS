@@ -309,8 +309,8 @@ void ConnectivityTask::run()
 					const bool certificateReady = loaded &&
 						(_provisioningService.hasModemCertificate() ||
 						 _provisioningService.installModemCertificate(
-							 services::ProvisioningService::HiveMqCertFileName,
-							 services::ProvisioningService::ExpectedHiveMqCertSize,
+							 services::ProvisioningService::MqttCaCertFileName,
+							 services::ProvisioningService::ExpectedMqttCaCertSize,
 							 certificateBase64.get()));
 					std::memset(certificateBase64.get(), 0, 3073U);
 					if (certificateReady &&
@@ -539,7 +539,7 @@ bool ConnectivityTask::processProvisioningRequest()
 		result = _sim7600Driver.hasCertificate(request.certificateName);
 	} else if (request.operation == ProvisioningOperation::InstallCertificate &&
 			   request.expectedSize ==
-				   services::ProvisioningService::ExpectedHiveMqCertSize) {
+				   services::ProvisioningService::ExpectedMqttCaCertSize) {
 		uint8_t certificate[2048]{};
 		std::size_t certificateLength = sizeof(certificate);
 		if (request.base64Data != nullptr) {

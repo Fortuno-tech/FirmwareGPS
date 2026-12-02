@@ -18,15 +18,15 @@ class ProvisioningService {
 public:
     static constexpr std::size_t RootKeySize = 32U;
     static constexpr std::size_t OtaPubKeySize = 32U;
-    static constexpr std::size_t ExpectedHiveMqCertSize = 1939U;
-    static constexpr const char* HiveMqCertFileName = "hivemq-ca.pem";
+    static constexpr std::size_t ExpectedMqttCaCertSize = 1253U;
+    static constexpr const char* MqttCaCertFileName = "emqx-ca.pem";
 
     ProvisioningService(SecurityService& securityService,
                         interfaces::INvsDriver& nvsDriver,
                         drivers::Sim7600Driver* sim7600Driver = nullptr);
 
     void setSim7600Driver(drivers::Sim7600Driver* sim7600Driver);
-    bool hasModemCertificate(const char* certificateName = HiveMqCertFileName) const;
+    bool hasModemCertificate(const char* certificateName = MqttCaCertFileName) const;
     bool installModemCertificate(const char* certificateName,
                                  std::size_t expectedSize,
                                  const char* base64Data);

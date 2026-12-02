@@ -24,28 +24,21 @@ constexpr uint8_t kNoClient = 0xFFU;
 constexpr std::size_t kMaxMessageLength = 8192U;
 constexpr std::size_t kMaxCertificateBase64Size = 3072U;
 
-const char kDefaultHiveMqCertBase64[] PROGMEM =
-    "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUZhekNDQTFPZ0F3SUJBZ0lSQUlJUXo3RFNRT05aUkdQZ3UyT0Npd0F3RFFZSktvWklodmNOQVFFTEJRQXcK"
-    "VHpFTE1Ba0dBMVVFQmhNQ1ZWTXhLVEFuQmdOVkJBb1RJRWx1ZEdWeWJtVjBJRk5sWTNWeWFYUjVJRkpsYzJWaApjbU5vSUVkeWIzVndNUlV3RXdZRFZRUURFd3hK"
-    "VTFKSElGSnZiM1FnV0RFd0hoY05NVFV3TmpBME1URXdORE00CldoY05NelV3TmpBME1URXdORE00V2pCUE1Rc3dDUVlEVlFRR0V3SlZVekVwTUNjR0ExVUVDaE1n"
-    "U1c1MFpYSnUKWlhRZ1UyVmpkWEpwZEhrZ1VtVnpaV0Z5WTJnZ1IzSnZkWEF4RlRBVEJnTlZCQU1UREVsVFVrY2dVbTl2ZENCWQpNVENDQWlJd0RRWUpLb1pJaHZj"
-    "TkFRRUJCUUFEZ2dJUEFEQ0NBZ29DZ2dJQkFLM29KSFAwRkRmem01NHJWeWdjCmg3N2N0OTg0a0l4dVBPWlhvSGozZGNLaS92VnFidllBVHlqYjNtaUdiRVNUdHJG"
-    "ai9SUVNhNzhmMHVveG15RisKMFRNOHVrajEzWG5mczdqL0V2RWhta3ZCaW9aeGFVcG1abXlQZmp4d3Y2MHBJZ2J6NU1EbWdLN2lTNCszbVg2VQpBNS9UUjVkOG1V"
-    "Z2pVK2c0cms4S2I0TXUwVWxYaklCMHR0b3YwRGlOZXdOd0lSdDE4akE4K28rdTNkcGpxK3NXClQ4S09FVXQrend2by83VjNMdlN5ZTByZ1RCSWxESENOQXltZzRW"
-    "TWs3QlBaN2htL0VMTktqRCtKbzJGUjNxeUgKQjVUMFkzSHNMdUp2VzVpQjRZbGNOSGxzZHU4N2tHSjU1dHVrbWk4bXhkQVE0UTdlMlJDT0Z2dTM5NmozeCtVQwpC"
-    "NWlQTmdpVjUrSTNsZzAyZFo3N0RuS3hIWnU4QS9sSkJkaUIzUVcwS3RaQjZhd0JkcFVLRDlqZjFiMFNIelV2CktCZHMwcGpCcUFsa2QyNUhON3JPckZsZWFKMS9j"
-    "dGFKeFFaQktUNVpQdDBtOVNUSkVhZGFvMHhBSDBhaG1iV24KT2xGdWhqdWVmWEtuRWdWNFdlMCtVWGdWQ3dPUGpkQXZCYkkrZTBvY1MzTUZFdnpHNnVCUUUzeERr"
-    "M1N6eW5UbgpqaDhCQ05BdzFGdHhOclFIdXNFd01GeEl0NEk3bUtaOVlJcWlveW1DekxxOWd3UWJvb01EUWFIV0JmRWJ3cmJ3CnFIeUdPMGFvU0NxSTNIYWFkcjhm"
-    "YXFVOUdZL3JPUE5rM3NnckRRb28vL2ZiNGhWQzFDTFFKMTNoZWY0WTUzQ0kKclU3bTJZczZ4dDBuVVc3L3ZHVDFNME5QQWdNQkFBR2pRakJBTUE0R0ExVWREd0VC"
-    "L3dRRUF3SUJCakFQQmdOVgpIUk1CQWY4RUJUQURBUUgvTUIwR0ExVWREZ1FXQkJSNXRGbm1lN2JsNUFGemdBaUl5QnBZOXVtYmJqQU5CZ2txCmhraUc5dzBCQVFz"
-    "RkFBT0NBZ0VBVlI5WXFieXlxRkRRRExIWUdta2dKeWtJckdGMVhJcHUrSUxsYVMvVjlsWkwKdWJoekVGblRJWmQrNTB4eCs3TFNZSzA1cUF2cUZ5RldoZkZRRGxu"
-    "cnp1Qlo2YnJKRmUrR25ZK0VnUGJrNlpHUQozQmViWWh0RjhHYVYwbnh2d3VvNzd4L1B5OWF1Si9HcHNNaXUvWDErbXZvaUJPdi8yWC9xa1NzaXNSY09qL0tLCk5G"
-    "dFkyUHdCeVZTNXVDYk1pb2d6aVV3dGhEeUMzKzZXVndXNkxMdjN4TGZIVGp1Q3ZqSElJbk56a3RIQ2dLUTUKT1JBekk0Sk1QSitHc2xXWUhiNHBob3dpbTU3aWF6"
-    "dFhPb0p3VGR3Sng0bkxDZ2ROYk9oZGpzbnZ6cXZIdTdVcgpUa1hXU3RBbXpPVnl5Z2hxcFpYakZhSDNwTzNKTEYrbCsvK3NLQUl1dnRkN3UrTnhlNUFXMHdkZVJs"
-    "TjhOd2RDCmpOUEVscHpWbWJVcTRKVWFnRWl1VERrSHpzeEhwRktWSzdxNCs2M1NNMU45NVIxTmJkV2hzY2RDYitaQUp6VmMKb3lpM0I0M25qVE9RNXlPZisxQ2Nl"
-    "V3hHMWJRVnM1WnVmcHNNbGpxNFVpMC8xbHZoK3dqQ2hQNGtxS09KMnF4cQo0Umdxc2FoRFlWdlRIOXc3alhieUxlaU5kZDhYTTJ3OVUvdDd5MEZmLzl5aTBHRTQ0"
-    "WmE0ckYyTE45ZDExVFBBCm1SR3VuVUhCY25XRXZnSkJRbDluSkVpVTBac252Z2MvdWJoUGdYUlI0WHEzN1owajRyN2cxU2dFRXp3eEE1N2QKZW15UHhnY1l4bi9l"
-    "UjQ0L0tKNEVCcytsVkRSM3ZleUptK2tYUTk5YjIxLytqaDVYb3MxQW5YNWlJdHJlR0NjPQotLS0tLUVORCBDRVJUSUZJQ0FURS0tLS0tCg==";
+const char kDefaultEmqxCertBase64[] PROGMEM =
+    "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSURjVENDQWxtZ0F3SUJBZ0lVWlFTSkZzUHZNU1BPR3RVVzBwRVQ4VXhsbzYwd0RRWUpLb1pJaHZjTkFR"
+    "RUwKQlFBd1FERUxNQWtHQTFVRUJoTUNVMFV4RWpBUUJnTlZCQWdNQ1ZOMGIyTnJhRzlzYlRFTU1Bb0dBMVVFQ2d3RApSVTFSTVE4d0RRWURWUVFEREFaU2Iy"
+    "OTBRMEV3SGhjTk1qWXdNekE0TURrek9EUTJXaGNOTXpFd016QTNNRGt6Ck9EUTJXakJBTVFzd0NRWURWUVFHRXdKVFJURVNNQkFHQTFVRUNBd0pVM1J2WTJ0"
+    "b2IyeHRNUXd3Q2dZRFZRUUsKREFORlRWRXhEekFOQmdOVkJBTU1CbEp2YjNSRFFUQ0NBU0l3RFFZSktvWklodmNOQVFFQkJRQURnZ0VQQURDQwpBUW9DZ2dF"
+    "QkFQQkR4cXFiODNiNDNEdFlwWFBNUW10NWJVNml4SXZzVm9tdnM1RS8vK3dxU2ZqcHNNbWU3dGoxCnZDME4vcWlNM1pqbG8yTlp2TXg0NFVLbDdINm14c1Rs"
+    "aTd5SFBPcnVGUFVvREM4ZXN0NlIzaWo2bW1PRVVhdmQKUFIzWERYbnJXdDNhdGNRQ3hMOWdFMFI0bmdjOW1hYThLSUFLVHV1VlBkcFZZanErYVllV3pZamJS"
+    "T2lLMGRPMwoyU3NHSUgzcG1NUlR1ZzRyTHRBWkVEL2VHaVRmZHdNOS9mQXBwcWdDOEd0NjJJN2RrM2NxYU45UHBGSUtIUTNMCjI0TEFyaXBJR3J5QThYaXZZ"
+    "WVZpdmpuWmxNbmZLZEhXSmhCWlBBZjBNeHM0MElIVSs2a09CVWpmMFV4bXFBQ0oKUmZRM0ttRDdJNjZrRHpheE5uYnkzajhpdzR0WitqVUNBd0VBQWFOak1H"
+    "RXdIUVlEVlIwT0JCWUVGSXBDVms4dwpFcjNobENzcDJTUG1hUWZWQVF0Yk1COEdBMVVkSXdRWU1CYUFGSXBDVms4d0VyM2hsQ3NwMlNQbWFRZlZBUXRiCk1B"
+    "OEdBMVVkRXdFQi93UUZNQU1CQWY4d0RnWURWUjBQQVFIL0JBUURBZ0VHTUEwR0NTcUdTSWIzRFFFQkN3VUEKQTRJQkFRQVFrRFJsRnRMcVNkNFdBWEwyM040"
+    "Ymk3bWxnSVJTTWFMZXE0YTZxNGU3ZzNGWldQNEovbWk1MXVRUgpTdGFwZjdUMnMyZENLZ3N3S3B6MGl3R1QxTWhvUHNvaWY0QkJWQXdzb2VJOVk5cXVqdlBl"
+    "SVEvZ2kvV0VldFBPCkhFTDd3MGxpbnZ6ditZNWdna1BTYXpiNEdKY3haSUhBT0JMb28rNm5UUy92bVByZWc2YmxxdkZhaXBQMW10OHYKRHB4WWhyQndyeGt3"
+    "RCtOc2tWM3hhVFlocDE2S2RnUDBwV3doUjhKSFZFc0x1RGNnOFpJNElDT3JwUnNldXlWTAplVjloQ1NKdlJqUWtDU01EUmhNemw2ai9sdEJQVDB0Uk84a0JF"
+    "NU9nNVVxWkp0RkNwdGxIdm1XUGw2RFZ6VDBUClQ5TW0ydURJUHI4U2VETDJLTFhpajZHQnFCeUUKLS0tLS1FTkQgQ0VSVElGSUNBVEUtLS0tLQo=";
 
 const char kSetupPage[] PROGMEM = R"HTML(
 <!DOCTYPE html>
@@ -122,7 +115,7 @@ button:disabled{cursor:not-allowed;opacity:.55}
 <div class="fields credentials">
 <div class="field"><label for="broker-username">Username</label><div class="input-wrap"><svg class="input-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><input id="broker-username" name="broker_username" type="text" placeholder="Nom d’utilisateur broker" maxlength="63" autocomplete="off" required></div></div>
 <div class="field"><label for="broker-password">Mot de passe</label><div class="input-wrap"><svg class="input-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg><input id="broker-password" name="broker_password" type="password" placeholder="Mot de passe broker" maxlength="95" autocomplete="new-password" required></div></div>
-<div class="field full"><label for="certificateFile">Certificat CA HiveMQ (.pem) — optionnel (intégré par défaut)</label><input id="certificateFile" type="file" accept=".pem,text/plain"></div>
+<div class="field full"><label for="certificateFile">Certificat CA EMQX (.pem) — optionnel (intégré par défaut)</label><input id="certificateFile" type="file" accept=".pem,text/plain"></div>
 </div>
 </section>
 <footer class="form-footer"><p class="form-note">Les clés HMAC et OTA sont injectées et stockées en mémoire NVS côté boîtier.</p><button id="submitButton" type="submit" disabled>Enregistrer la configuration</button></footer>
@@ -193,23 +186,23 @@ bool isMessageType(JsonDocument& document, const char* expected)
         std::strcmp(value.as<const char*>(), expected) == 0;
 }
 
-bool isExpectedHiveMqCertificate(const char* base64Data, std::size_t length)
+bool isExpectedEmqxCertificate(const char* base64Data, std::size_t length)
 {
     std::unique_ptr<uint8_t[]> certificate(new uint8_t[2048]{});
     std::size_t certificateLength = 2048U;
     if (!ProvisioningService::base64Decode(
             base64Data, length, certificate.get(), certificateLength) ||
-        certificateLength != ProvisioningService::ExpectedHiveMqCertSize) {
+        certificateLength != ProvisioningService::ExpectedMqttCaCertSize) {
         std::memset(certificate.get(), 0, 2048U);
         return false;
     }
 
 #ifdef ESP32_TARGET
     constexpr uint8_t expectedDigest[32] = {
-        0x22U, 0xB5U, 0x57U, 0xA2U, 0x70U, 0x55U, 0xB3U, 0x36U,
-        0x06U, 0xB6U, 0x55U, 0x9FU, 0x37U, 0x70U, 0x39U, 0x28U,
-        0xD3U, 0xE4U, 0xADU, 0x79U, 0xF1U, 0x10U, 0xB4U, 0x07U,
-        0xD0U, 0x49U, 0x86U, 0xE1U, 0x84U, 0x35U, 0x43U, 0xD1U,
+        0x54U, 0xFDU, 0xA8U, 0xA6U, 0xB3U, 0x00U, 0xFEU, 0x02U,
+        0x5BU, 0xBDU, 0xC8U, 0x9EU, 0x48U, 0x11U, 0x7EU, 0x73U,
+        0x31U, 0xACU, 0x5EU, 0x4FU, 0x04U, 0x41U, 0x8EU, 0x7AU,
+        0x6FU, 0x51U, 0x67U, 0x15U, 0x75U, 0x1BU, 0x95U, 0x89U,
     };
     uint8_t digest[sizeof(expectedDigest)]{};
     const mbedtls_md_info_t* sha256 =
@@ -380,7 +373,7 @@ void ProvisioningPortal::handleMessage(
         document["certificateBase64"].as<JsonString>();
     if (!certificateBase64.isNull() && certificateBase64.size() > 0U) {
         if (certificateBase64.size() > kMaxCertificateBase64Size ||
-            !isExpectedHiveMqCertificate(
+            !isExpectedEmqxCertificate(
                 certificateBase64.c_str(), certificateBase64.size())) {
             std::memset(payload, 0, length);
             sendResult(clientId, "{\"type\":\"error\",\"code\":\"CERTIFICATE_INVALID\"}");
@@ -579,9 +572,9 @@ bool ProvisioningPortal::saveConfiguration(JsonDocument& document,
     if (!certificateBase64.isNull() && certificateBase64.size() > 0U) {
         certBase64Ptr = certificateBase64.c_str();
     } else {
-        const std::size_t defaultCertLen = strlen_P(kDefaultHiveMqCertBase64);
+        const std::size_t defaultCertLen = strlen_P(kDefaultEmqxCertBase64);
         defaultCertBuffer.reset(new char[defaultCertLen + 1U]{});
-        strcpy_P(defaultCertBuffer.get(), kDefaultHiveMqCertBase64);
+        strcpy_P(defaultCertBuffer.get(), kDefaultEmqxCertBase64);
         certBase64Ptr = defaultCertBuffer.get();
     }
 

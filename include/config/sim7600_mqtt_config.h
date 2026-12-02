@@ -46,9 +46,9 @@ struct Commands {
     static constexpr unsigned int PUBLISH_QOS = 1U;
     static constexpr unsigned int PUBLISH_TIMEOUT_SECONDS = 60U;
 
-    /// Nom du certificat CA PEM Ã  provisionner dans le stockage du SIM7600.
-    /// Ce nom, et non le certificat, est une configuration non secrÃ¨te.
-    static constexpr const char* HIVE_MQ_CA_CERTIFICATE_FILE = "hivemq-ca.pem";
+    /// Nom du certificat CA PEM à provisionner dans le stockage du SIM7600.
+    /// Ce nom, et non le certificat, est une configuration non secrète.
+    static constexpr const char* MQTT_CA_CERTIFICATE_FILE = "emqx-ca.pem";
 };
 
 }  // namespace modem_mqtt

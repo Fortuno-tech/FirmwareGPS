@@ -60,11 +60,11 @@ bool ProvisioningService::installModemCertificate(const char* certificateName,
     if (certificateName == nullptr || base64Data == nullptr) {
         return false;
     }
-    if (expectedSize != ExpectedHiveMqCertSize) {
+    if (expectedSize != ExpectedMqttCaCertSize) {
 #ifdef ESP32_TARGET
         Serial.printf("[PROV] Size mismatch: %u vs %u\n",
                       static_cast<unsigned int>(expectedSize),
-                      static_cast<unsigned int>(ExpectedHiveMqCertSize));
+                      static_cast<unsigned int>(ExpectedMqttCaCertSize));
 #endif
         return false;
     }
@@ -81,7 +81,7 @@ bool ProvisioningService::installModemCertificate(const char* certificateName,
         return false;
     }
 
-    if (decodedLen != expectedSize || decodedLen != ExpectedHiveMqCertSize) {
+    if (decodedLen != expectedSize || decodedLen != ExpectedMqttCaCertSize) {
 #ifdef ESP32_TARGET
         Serial.printf("[PROV] Decoded len mismatch: %u vs %u\n",
                       static_cast<unsigned int>(decodedLen),
@@ -264,7 +264,7 @@ bool ProvisioningService::provisionDevice(const uint8_t* rootKey, std::size_t ro
         certificateBase64Length <= 3072U &&
         base64Decode(pendingCertificateBase64, certificateBase64Length,
                      certificate.get(), certificateLength) &&
-        certificateLength == ExpectedHiveMqCertSize;
+        certificateLength == ExpectedMqttCaCertSize;
     std::memset(certificate.get(), 0, 2048U);
     if (!validCertificate) {
         return false;

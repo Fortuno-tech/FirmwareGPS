@@ -264,7 +264,8 @@ void handleSerialMaintenance(
                             Serial.println(F("PROV:RFID:FAIL"));
                         }
                     } else if (line == "PROV:CERT:CHECK") {
-                        if (g_connectivityTask.hasModemCertificate("hivemq-ca.pem")) {
+                        if (g_connectivityTask.hasModemCertificate(
+                                fortico::services::ProvisioningService::MqttCaCertFileName)) {
                             Serial.println(F("PROV:CERT:PRESENT"));
                         } else {
                             Serial.println(F("PROV:CERT:ABSENT"));
@@ -280,7 +281,8 @@ void handleSerialMaintenance(
                                           static_cast<unsigned int>(expectedSize),
                                           static_cast<unsigned int>(base64Str.length()));
                             if (g_connectivityTask.installModemCertificate(
-                                    "hivemq-ca.pem", expectedSize,
+                                    fortico::services::ProvisioningService::MqttCaCertFileName,
+                                    expectedSize,
                                     base64Str.c_str())) {
                                 Serial.println(F("PROV:CERT:OK"));
                             } else {

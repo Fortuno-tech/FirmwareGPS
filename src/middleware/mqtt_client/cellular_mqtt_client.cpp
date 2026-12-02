@@ -86,17 +86,17 @@ bool CellularMqttClient::connect(const char* host, uint16_t port)
     resetModemMqttStack();
 
     _logger.info(logging::TAG_MQTT, "verification certificat CA SIM7600");
-    if (!_modem.hasCertificate(modem_mqtt::Commands::HIVE_MQ_CA_CERTIFICATE_FILE)) {
+    if (!_modem.hasCertificate(modem_mqtt::Commands::MQTT_CA_CERTIFICATE_FILE)) {
         _logger.error(logging::TAG_MQTT,
                       "certificat CA absent du SIM7600: %s",
-                      modem_mqtt::Commands::HIVE_MQ_CA_CERTIFICATE_FILE);
+                      modem_mqtt::Commands::MQTT_CA_CERTIFICATE_FILE);
         return false;
     }
 
     _logger.info(logging::TAG_MQTT, "configuration TLS 1.2 et validation CA");
     const int caCommandLength = std::snprintf(
         command, sizeof(command), modem_mqtt::Commands::CONFIGURE_TLS_CA,
-        modem_mqtt::Commands::HIVE_MQ_CA_CERTIFICATE_FILE);
+        modem_mqtt::Commands::MQTT_CA_CERTIFICATE_FILE);
     if (caCommandLength < 0 ||
         static_cast<std::size_t>(caCommandLength) >= sizeof(command)) {
         _logger.error(logging::TAG_MQTT, "commande CSSLCFG cacert trop longue");

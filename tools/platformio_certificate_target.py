@@ -1,4 +1,4 @@
-"""PlatformIO target for provisioning the public HiveMQ CA into a SIM7600."""
+"""PlatformIO target for provisioning the EMQX CA into a SIM7600."""
 
 from pathlib import Path
 import subprocess
@@ -28,6 +28,6 @@ env.AddCustomTarget(
     name="upload_certificate",
     dependencies=None,
     actions=[upload_certificate],
-    title="Upload SIM7600 HiveMQ CA",
-    description="Upload and verify the public HiveMQ CA with AT+CCERTDOWN",
+    title="Upload SIM7600 EMQX CA",
+    description="Upload and verify the EMQX CA with AT+CCERTDOWN",
 )

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Provision the public HiveMQ CA certificate into a SIM7600 modem.
+"""Provision the EMQX CA certificate into a SIM7600 modem.
 
 The certificate is uploaded directly to the modem certificate store with
 AT+CCERTDOWN. This tool never reads or handles MQTT credentials.
@@ -15,7 +15,7 @@ except ImportError:
     serial = None
 
 BAUDRATE = 115200
-CERTIFICATE_NAME = "hivemq-ca.pem"
+CERTIFICATE_NAME = "emqx-ca.pem"
 CERTIFICATE_PATH = Path(__file__).resolve().parent / "certificates" / CERTIFICATE_NAME
 SIM7600_CERTIFICATE_MAX_BYTES = 10240
 

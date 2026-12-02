@@ -163,10 +163,14 @@ void test_provisioning_service_certificate_validation() {
     services::ProvisioningService provService(security, g_mockNvs, nullptr);
 
     // Reject wrong expected size
-    TEST_ASSERT_FALSE(provService.installModemCertificate("hivemq-ca.pem", 100, "QUJD"));
+    TEST_ASSERT_FALSE(provService.installModemCertificate(
+        services::ProvisioningService::MqttCaCertFileName, 100, "QUJD"));
 
     // Reject invalid base64
-    TEST_ASSERT_FALSE(provService.installModemCertificate("hivemq-ca.pem", 1939, "not-valid-base64!"));
+    TEST_ASSERT_FALSE(provService.installModemCertificate(
+        services::ProvisioningService::MqttCaCertFileName,
+        services::ProvisioningService::ExpectedMqttCaCertSize,
+        "not-valid-base64!"));
 }
 
 void test_provisioning_requires_complete_configuration() {
