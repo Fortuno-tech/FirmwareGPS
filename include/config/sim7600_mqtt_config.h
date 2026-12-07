@@ -15,8 +15,9 @@ struct Commands {
         "AT+CMQTTACCQ=0,\"%s\",1,4";
     static constexpr const char* CONFIGURE_TLS_VERSION =
         "AT+CSSLCFG=\"sslversion\",0,3";
+    // TEMP TEST EMQX: repasser a authmode=1 des que EMQX:8883 utilise un certificat valide (Let's Encrypt)
     static constexpr const char* CONFIGURE_TLS_AUTH_MODE =
-        "AT+CSSLCFG=\"authmode\",0,1";
+        "AT+CSSLCFG=\"authmode\",0,0";
     static constexpr const char* CONFIGURE_TLS_CA =
         "AT+CSSLCFG=\"cacert\",0,\"%s\"";
     static constexpr const char* CONFIGURE_TLS_IGNORE_LOCAL_TIME =
