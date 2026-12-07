@@ -211,7 +211,7 @@ bool CellularMqttClient::subscribeCommands()
     char topic[96]{};
     char command[96]{};
     char response[256]{};
-    if (!services::MqttTopics::build(services::MqttIdentity::vehicleId(),
+    if (!services::MqttTopics::build(services::MqttIdentity::deviceId(),
                                             services::MqttTopics::CMD, topic, sizeof(topic))) return false;
     const std::size_t length = std::strlen(topic);
     const unsigned int qos = 1U;

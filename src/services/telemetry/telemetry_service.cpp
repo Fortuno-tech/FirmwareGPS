@@ -15,6 +15,8 @@ namespace {
 
 constexpr uint64_t kPeriodicStateMaxSilenceMs = 300000U;
 constexpr uint64_t kCriticalBatteryMaxSilenceMs = 3600000U;
+constexpr uint32_t kGpsPublishIntervalMs = 5000U;
+constexpr uint32_t kTelemetryPublishIntervalMs = 10000U;
 
 }  // namespace
 
@@ -28,9 +30,9 @@ TelemetryService::TelemetryService(managers::TelemetryManager& manager,
 	  _rtcDriver(rtcDriver), _temperatureSensor(temperatureSensor),
 	  _mqttContext{}, _payload{}, _pendingPayload{},
 	  _running(false), _hasPendingPayload(false),
-	  _publishIntervalMs(5000U), _lastPublishMs(0U),
+	  _publishIntervalMs(kTelemetryPublishIntervalMs), _lastPublishMs(0U),
 	  _lastEnqueueAttemptMs(0U),
-	  _lastSlowPublishMs(0U), _lastFuelPublishMs(0U),
+	  _lastGpsPublishMs(0U), _lastFuelPublishMs(0U),
 	  _lastBatteryPublishMs(0U),
 	  _activeTracking(false) {}
 
@@ -44,7 +46,7 @@ bool TelemetryService::start()
 	_running = true;
 	_lastPublishMs = 0U;
 	_lastEnqueueAttemptMs = 0U;
-	_lastSlowPublishMs = 0U;
+	_lastGpsPublishMs = 0U;
 	_lastFuelPublishMs = 0U;
 	_lastBatteryPublishMs = 0U;
 	_fuelStateCoalescer.reset();
@@ -383,10 +385,21 @@ void TelemetryService::update()
 		}
 	}
 
-	// Le suivi actif ne génère pas de nouvelles mesures sans authentification,
-	// mais un payload déjà retenu après erreur de stockage doit être réessayé.
-	if (!_activeTracking && !_hasPendingPayload) return;
+	// Publication GPS independante toutes les 5 s (meme en WAIT_BADGE).
+	if (nowMs - _lastGpsPublishMs >= kGpsPublishIntervalMs) {
+		_lastGpsPublishMs = nowMs;
+		if (_rtcDriver != nullptr &&
+			MqttContext::build(_mqttContext, *_rtcDriver)) {
+			char gpsPayload[1024]{};
+			if (PayloadBuilder::gps(_manager.packet(), _mqttContext,
+									gpsPayload, sizeof(gpsPayload))) {
+				enqueueChannel("gps", gpsPayload,
+							   std::strlen(gpsPayload), false);
+			}
+		}
+	}
 
+	// Publication telemetry toutes les 10 s (_publishIntervalMs par defaut).
 	if (!_hasPendingPayload && nowMs - _lastPublishMs < _publishIntervalMs) return;
 	if (_hasPendingPayload &&
 		nowMs - _lastEnqueueAttemptMs < 1000U) return;
@@ -412,16 +425,6 @@ void TelemetryService::update()
 	}
 	_hasPendingPayload = false;
 	_lastPublishMs = nowMs;
-	if (!_activeTracking) return;
-
-	char auxiliaryPayload[1024]{};
-	if (PayloadBuilder::gps(_manager.packet(), _mqttContext,
-						 auxiliaryPayload, sizeof(auxiliaryPayload))) {
-		enqueueChannel("gps", auxiliaryPayload,
-					   std::strlen(auxiliaryPayload), false);
-	}
-	if (nowMs - _lastSlowPublishMs < 30000U) return;
-	_lastSlowPublishMs = nowMs;
 }
 
 const char* TelemetryService::lastPayload() const { return _payload; }

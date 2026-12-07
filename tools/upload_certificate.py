@@ -15,8 +15,8 @@ except ImportError:
     serial = None
 
 BAUDRATE = 115200
-CERTIFICATE_NAME = "emqx-ca.pem"
-CERTIFICATE_PATH = Path(__file__).resolve().parent / "certificates" / CERTIFICATE_NAME
+CERTIFICATE_NAME = "isrg-root-x1.pem"
+CERTIFICATE_PATH = Path(__file__).resolve().parent / "certificates" / "emqx-ca.pem"
 SIM7600_CERTIFICATE_MAX_BYTES = 10240
 
 

@@ -14,6 +14,7 @@ public:
         mqtt_identity::VEHICLE_ID_MAX_LENGTH + 1U;
     static constexpr std::size_t DeviceIdCapacity = 64U;
 
+    static const char* deviceId() { return deviceIdStorage().value; }
     static bool deviceId(char* output, std::size_t outputSize);
     static bool setDeviceId(const char* deviceId)
     {

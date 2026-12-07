@@ -217,7 +217,7 @@ bool MqttCommandHandler::queueReceiptAck(const char* id, const char* command,
         return false;
     }
     char topic[96]{};
-    if (!MqttTopics::build(MqttIdentity::vehicleId(), MqttTopics::CMD_ACK,
+    if (!MqttTopics::build(MqttIdentity::deviceId(), MqttTopics::CMD_ACK,
                            topic, sizeof(topic))) {
         _logger.warn(logging::TAG_MQTT,
                      "[MQTT][RECEIPT_ACK] topic build failed id=%s", id);
@@ -265,7 +265,7 @@ void MqttCommandHandler::handle(const drivers::MqttIncomingMessage& message)
     MqttCommandRequest request{};
     char expectedTopic[96]{};
     if (message.clientIndex != 0U ||
-        !MqttTopics::build(MqttIdentity::vehicleId(), MqttTopics::CMD,
+        !MqttTopics::build(MqttIdentity::deviceId(), MqttTopics::CMD,
                            expectedTopic, sizeof(expectedTopic)) ||
         std::strcmp(message.topic, expectedTopic) != 0) {
         audit(request, false, "INVALID_TOPIC", _rtcDriver.timestamp());

@@ -209,7 +209,7 @@ bool MqttPublishQueue::hasLatestTelemetry(const char* channel)
 
     char topic[96]{};
     const bool validTopic = MqttTopics::build(
-        MqttIdentity::vehicleId(), channel, topic, sizeof(topic));
+        MqttIdentity::deviceId(), channel, topic, sizeof(topic));
     const bool pending = validTopic && _latestMailbox.hasPending(topic);
     (void)xSemaphoreGive(_latestMutex);
     return pending;

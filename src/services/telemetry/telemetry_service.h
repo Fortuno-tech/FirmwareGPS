@@ -78,7 +78,7 @@ private:
 	uint32_t _publishIntervalMs;
 	uint64_t _lastPublishMs;
 	uint64_t _lastEnqueueAttemptMs;
-	uint64_t _lastSlowPublishMs;
+	uint64_t _lastGpsPublishMs;
 	uint64_t _lastFuelPublishMs;
 	uint64_t _lastBatteryPublishMs;
 	TelemetryStateCoalescer _fuelStateCoalescer;

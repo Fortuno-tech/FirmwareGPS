@@ -18,8 +18,8 @@ class ProvisioningService {
 public:
     static constexpr std::size_t RootKeySize = 32U;
     static constexpr std::size_t OtaPubKeySize = 32U;
-    static constexpr std::size_t ExpectedMqttCaCertSize = 1253U;
-    static constexpr const char* MqttCaCertFileName = "emqx-ca.pem";
+    static constexpr std::size_t ExpectedMqttCaCertSize = 1939U;
+    static constexpr const char* MqttCaCertFileName = "isrg-root-x1.pem";
 
     ProvisioningService(SecurityService& securityService,
                         interfaces::INvsDriver& nvsDriver,

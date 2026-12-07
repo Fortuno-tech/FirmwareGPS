@@ -146,7 +146,7 @@ fortico::services::DiagnosticsService g_diagnosticsService(
     g_diagnosticsManager, g_diagnostics, &g_eventBus);
 fortico::managers::TelemetryManager g_telemetryManager(g_battery, &g_eventBus);
 fortico::services::MqttTelemetrySink g_telemetrySink(
-     g_mqttPublishQueue, fortico::services::MqttIdentity::vehicleId());
+     g_mqttPublishQueue, fortico::services::MqttIdentity::deviceId());
 fortico::services::TelemetryService g_telemetryService(
      g_telemetryManager, &g_telemetrySink, &g_gpsService, &g_rtcDriver,
      &g_temperatureSensor, &g_logger);
