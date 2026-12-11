@@ -91,6 +91,8 @@ bool MqttCommandSecurity::validCommand(const char* command)
          std::strcmp(command, "KILL") == 0 ||
          std::strcmp(command, "ENGINE_ON") == 0 ||
          std::strcmp(command, "SOS_ACK") == 0 ||
+         std::strcmp(command, "BUZZER_ON") == 0 ||
+         std::strcmp(command, "REBOOT") == 0 ||
          std::strcmp(command, "GET_STATUS") == 0 ||
          std::strcmp(command, "BADGE_ADD") == 0 ||
          std::strcmp(command, "BADGE_REMOVE") == 0);

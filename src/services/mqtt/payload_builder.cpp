@@ -156,13 +156,15 @@ bool PayloadBuilder::telemetry(const types::TelemetryPacket& packet,
 	if (!formatBatteryValues(packet.battery, batteryVoltage,
 							 sizeof(batteryVoltage), batteryPercentage,
 							 sizeof(batteryPercentage))) return false;
+	const float speedKmh = packet.gps.speedKmh < 0.0F ? 0.0F : packet.gps.speedKmh;
+	const float headingDeg = packet.gps.headingDeg < 0.0F ? 0.0F : packet.gps.headingDeg;
 	const int written = std::snprintf(
 		output, outputSize,
-		"{\"deviceId\":\"%s\",\"vehicleId\":\"%s\",\"timestamp\":%s,\"gps\":{\"latitude\":%.7f,\"longitude\":%.7f,\"altitude\":%.1f,\"speed\":%.2f,\"course\":%.1f,\"satellites\":%u,\"fix\":%s},\"fuel\":{\"liters\":%.2f,\"percentage\":%.2f,\"anomaly\":%s},\"battery\":{\"available\":%s,\"voltage\":%s,\"percentage\":%s,\"critical\":%s},\"rfid\":{\"driverId\":null,\"authorized\":%s},\"engine\":{\"relay\":%s,\"engineRunning\":null},\"network\":null,\"sdcard\":null,\"firmware\":\"%s\"}",
-		escaped.deviceId, escaped.vehicleId,
+		"{\"deviceId\":\"%s\",\"timestamp\":%s,\"gps\":{\"latitude\":%.7f,\"longitude\":%.7f,\"altitude\":%.1f,\"speed\":%.2f,\"heading\":%.1f,\"satellites\":%u,\"fix\":%s},\"fuel\":{\"liters\":%.2f,\"percentage\":%.2f,\"anomaly\":%s},\"battery\":{\"available\":%s,\"voltage\":%s,\"percentage\":%s,\"critical\":%s},\"rfid\":{\"driverId\":null,\"authorized\":%s},\"engine\":{\"relay\":%s,\"engineRunning\":null},\"network\":null,\"sdcard\":null,\"firmware\":\"%s\"}",
+		escaped.deviceId,
 		timestampJson,
 		packet.gps.latitude, packet.gps.longitude, packet.gps.altitudeMeters,
-		packet.gps.speedKmh, packet.gps.headingDeg,
+		speedKmh, headingDeg,
 		static_cast<unsigned int>(packet.gps.satellites),
 		packet.gps.fixValid ? "true" : "false", packet.fuel.liters,
 		packet.fuel.percentage, packet.fuel.anomalyDetected ? "true" : "false",
@@ -194,12 +196,14 @@ bool PayloadBuilder::gps(const types::TelemetryPacket& packet,
 	} else {
 		std::snprintf(fixAgeMs, sizeof(fixAgeMs), "null");
 	}
+	const float speedKmh = packet.gps.speedKmh < 0.0F ? 0.0F : packet.gps.speedKmh;
+	const float headingDeg = packet.gps.headingDeg < 0.0F ? 0.0F : packet.gps.headingDeg;
 	const int written = std::snprintf(
 		output, outputSize,
-		"{\"deviceId\":\"%s\",\"vehicleId\":\"%s\",\"timestamp\":%s,\"latitude\":%.7f,\"longitude\":%.7f,\"altitude\":%.1f,\"speed\":%.2f,\"course\":%.1f,\"satellites\":%u,\"fix\":%s,\"fixAgeMs\":%s}",
-		escaped.deviceId, escaped.vehicleId, timestamp, packet.gps.latitude,
-		packet.gps.longitude, packet.gps.altitudeMeters, packet.gps.speedKmh,
-		packet.gps.headingDeg, static_cast<unsigned int>(packet.gps.satellites),
+		"{\"deviceId\":\"%s\",\"timestamp\":%s,\"latitude\":%.7f,\"longitude\":%.7f,\"altitude\":%.1f,\"speed\":%.2f,\"heading\":%.1f,\"satellites\":%u,\"fix\":%s,\"fixAgeMs\":%s}",
+		escaped.deviceId, timestamp, packet.gps.latitude,
+		packet.gps.longitude, packet.gps.altitudeMeters, speedKmh,
+		headingDeg, static_cast<unsigned int>(packet.gps.satellites),
 		fixUsable ? "true" : "false", fixAgeMs);
 	return written >= 0 && static_cast<std::size_t>(written) < outputSize;
 }
@@ -213,8 +217,8 @@ bool PayloadBuilder::fuel(const types::TelemetryPacket& packet,
 	if (!prepareContext(context, escaped) || !writeTimestamp(context, timestamp, sizeof(timestamp))) return false;
 	const int written = std::snprintf(
 		output, outputSize,
-		"{\"deviceId\":\"%s\",\"vehicleId\":\"%s\",\"timestamp\":%s,\"liters\":%.2f,\"percentage\":%.2f,\"anomaly\":%s}",
-		escaped.deviceId, escaped.vehicleId, timestamp, packet.fuel.liters,
+		"{\"deviceId\":\"%s\",\"timestamp\":%s,\"liters\":%.2f,\"percentage\":%.2f,\"anomaly\":%s}",
+		escaped.deviceId, timestamp, packet.fuel.liters,
 		packet.fuel.percentage, packet.fuel.anomalyDetected ? "true" : "false");
 	return written >= 0 && static_cast<std::size_t>(written) < outputSize;
 }
@@ -233,8 +237,8 @@ bool PayloadBuilder::battery(const types::TelemetryPacket& packet,
 							 sizeof(batteryPercentage))) return false;
 	const int written = std::snprintf(
 		output, outputSize,
-		"{\"deviceId\":\"%s\",\"vehicleId\":\"%s\",\"timestamp\":%s,\"available\":%s,\"voltage\":%s,\"percentage\":%s,\"critical\":%s}",
-		escaped.deviceId, escaped.vehicleId, timestamp,
+		"{\"deviceId\":\"%s\",\"timestamp\":%s,\"available\":%s,\"voltage\":%s,\"percentage\":%s,\"critical\":%s}",
+		escaped.deviceId, timestamp,
 		packet.battery.available ? "true" : "false",
 		batteryVoltage, batteryPercentage,
 		packet.battery.available && packet.battery.isCritical ? "true" : "false");
@@ -253,8 +257,8 @@ bool PayloadBuilder::rfid(const char* uid, bool authorized,
 		!writeTimestamp(context, timestamp, sizeof(timestamp))) return false;
 	const int written = std::snprintf(
 		output, outputSize,
-		"{\"deviceId\":\"%s\",\"vehicleId\":\"%s\",\"timestamp\":%s,\"uid\":\"%s\",\"authorized\":%s}",
-		escaped.deviceId, escaped.vehicleId, timestamp, escapedUid,
+		"{\"deviceId\":\"%s\",\"timestamp\":%s,\"badgeUid\":\"%s\",\"uid\":\"%s\",\"authorized\":%s}",
+		escaped.deviceId, timestamp, escapedUid, escapedUid,
 		authorized ? "true" : "false");
 	return written >= 0 && static_cast<std::size_t>(written) < outputSize;
 }
@@ -268,8 +272,8 @@ bool PayloadBuilder::engine(types::RelayState relay, bool authorized,
 	if (!prepareContext(context, escaped) || !writeTimestamp(context, timestamp, sizeof(timestamp))) return false;
 	const int written = std::snprintf(
 		output, outputSize,
-		"{\"deviceId\":\"%s\",\"vehicleId\":\"%s\",\"timestamp\":%s,\"relay\":%s,\"engineRunning\":null,\"authorized\":%s}",
-		escaped.deviceId, escaped.vehicleId, timestamp,
+		"{\"deviceId\":\"%s\",\"timestamp\":%s,\"relay\":%s,\"engineRunning\":null,\"authorized\":%s}",
+		escaped.deviceId, timestamp,
 		relay == types::RelayState::ENGAGED ? "true" : "false",
 		authorized ? "true" : "false");
 	return written >= 0 && static_cast<std::size_t>(written) < outputSize;
@@ -323,8 +327,8 @@ bool PayloadBuilder::alarm(const types::AlertEvent& alert,
 	if (alert.severity == types::AlertSeverity::HIGH_SEVERITY) severity = "HIGH";
 	const int written = std::snprintf(
 		output, outputSize,
-		"{\"deviceId\":\"%s\",\"vehicleId\":\"%s\",\"timestamp\":%s,\"type\":\"%s\",\"reason\":\"%s\",\"severity\":\"%s\",\"active\":true}",
-		escaped.deviceId, escaped.vehicleId, timestamp, type, reason, severity);
+		"{\"deviceId\":\"%s\",\"timestamp\":%s,\"type\":\"%s\",\"reason\":\"%s\",\"severity\":\"%s\",\"active\":true}",
+		escaped.deviceId, timestamp, type, reason, severity);
 	return written >= 0 && static_cast<std::size_t>(written) < outputSize;
 }
 
@@ -337,8 +341,8 @@ bool PayloadBuilder::buttonPress(const MqttDeviceContext& context,
 		!writeTimestamp(context, timestamp, sizeof(timestamp))) return false;
 	const int written = std::snprintf(
 		output, outputSize,
-		"{\"deviceId\":\"%s\",\"vehicleId\":\"%s\",\"timestamp\":%s,\"button\":\"SOS\",\"event\":\"pressed\",\"reason\":\"SOS_BUTTON_PRESSED\",\"pressed\":true}",
-		escaped.deviceId, escaped.vehicleId, timestamp);
+		"{\"deviceId\":\"%s\",\"timestamp\":%s,\"button\":\"SOS\",\"event\":\"pressed\",\"reason\":\"SOS_BUTTON_PRESSED\",\"pressed\":true}",
+		escaped.deviceId, timestamp);
 	return written >= 0 && static_cast<std::size_t>(written) < outputSize;
 }
 
@@ -358,8 +362,8 @@ bool PayloadBuilder::status(const MqttDeviceContext& context, uint32_t uptime,
 	}
 	const int written = std::snprintf(
 		output, outputSize,
-		"{\"deviceId\":\"%s\",\"vehicleId\":\"%s\",\"uptime\":%lu,\"freeHeap\":%lu,\"boxTemperature\":%s,\"wifi\":false,\"mqtt\":%s,\"sim\":\"%s\",\"gps\":\"%s\",\"sd\":\"%s\",\"timestamp\":%s,\"firmware\":\"%s\"}",
-		escaped.deviceId, escaped.vehicleId,
+		"{\"deviceId\":\"%s\",\"uptime\":%lu,\"freeHeap\":%lu,\"boxTemperature\":%s,\"wifi\":false,\"mqtt\":%s,\"sim\":\"%s\",\"gps\":\"%s\",\"sd\":\"%s\",\"timestamp\":%s,\"firmware\":\"%s\"}",
+		escaped.deviceId,
 		static_cast<unsigned long>(uptime), static_cast<unsigned long>(freeHeap),
 		temperature,
 		mqttConnected ? "true" : "false", simConnected ? "ServiceRunning" : "ServiceStopped",
@@ -373,27 +377,31 @@ bool PayloadBuilder::commandAck(const MqttDeviceContext& context,
 								const char* error, char* output,
 								std::size_t outputSize)
 {
+	(void)id;
 	EscapedContext escaped{};
 	char timestamp[32]{};
-	char escapedId[80]{};
 	char escapedCommand[48]{};
-	char escapedError[80]{};
-	if (!prepareContext(context, escaped) || id == nullptr || command == nullptr ||
-		!escapeJson(id, escapedId, sizeof(escapedId)) ||
+	if (!prepareContext(context, escaped) || command == nullptr ||
 		!escapeJson(command, escapedCommand, sizeof(escapedCommand)) ||
 		!writeTimestamp(context, timestamp, sizeof(timestamp))) return false;
-	if (error == nullptr) std::snprintf(escapedError, sizeof(escapedError), "null");
-	else if (!escapeJson(error, escapedError, sizeof(escapedError))) return false;
-	char errorJson[96]{};
-	if (error == nullptr) std::snprintf(errorJson, sizeof(errorJson), "null");
-	else std::snprintf(errorJson, sizeof(errorJson), "\"%s\"", escapedError);
+
+	const char* result = "FAILED";
+	if (success) {
+		result = "EXECUTED";
+	} else if (error != nullptr &&
+			   (std::strcmp(error, "LOCAL_AUTH_REQUIRED") == 0 ||
+				std::strcmp(error, "KILL_LATCHED") == 0 ||
+				std::strcmp(error, "KILL_MOTION_UNSAFE") == 0 ||
+				std::strcmp(error, "CONTROL_POLICY_REJECTED") == 0 ||
+				std::strcmp(error, "BADGE_ALREADY_PRESENT") == 0 ||
+				std::strcmp(error, "BADGE_NOT_FOUND") == 0)) {
+		result = "IGNORED";
+	}
+
 	const int written = std::snprintf(
 		output, outputSize,
-		"{\"phase\":\"%s\",\"id\":\"%s\",\"deviceId\":\"%s\",\"vehicleId\":\"%s\",\"timestamp\":%s,\"command\":\"%s\",\"success\":%s,\"error\":%s,\"firmware\":\"%s\"}",
-		success ? "RECEIVED_ACCEPTED" : "RECEIVED_REJECTED",
-		escapedId, escaped.deviceId, escaped.vehicleId, timestamp,
-		escapedCommand, success ? "true" : "false", errorJson,
-		escaped.firmware);
+		"{\"command\":\"%s\",\"result\":\"%s\",\"timestamp\":%s}",
+		escapedCommand, result, timestamp);
 	return written >= 0 && static_cast<std::size_t>(written) < outputSize;
 }
 
@@ -429,8 +437,8 @@ bool PayloadBuilder::commandExecution(const MqttDeviceContext& context,
 	}
 	const int written = std::snprintf(
 		output, outputSize,
-		"{\"event\":\"command_execution\",\"id\":\"%s\",\"deviceId\":\"%s\",\"vehicleId\":\"%s\",\"timestamp\":%s,\"command\":\"%s\",\"success\":%s,\"error\":%s,\"relay\":\"%s\",\"firmware\":\"%s\"}",
-		escapedId, escaped.deviceId, escaped.vehicleId, timestamp,
+		"{\"event\":\"command_execution\",\"id\":\"%s\",\"deviceId\":\"%s\",\"timestamp\":%s,\"command\":\"%s\",\"success\":%s,\"error\":%s,\"relay\":\"%s\",\"firmware\":\"%s\"}",
+		escapedId, escaped.deviceId, timestamp,
 		escapedCommand, success ? "true" : "false", errorJson, relay,
 		escaped.firmware);
 	return written >= 0 && static_cast<std::size_t>(written) < outputSize;

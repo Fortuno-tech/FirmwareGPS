@@ -249,6 +249,8 @@ const char* EventBus::eventIdToTopic(constants::EventID id) {
         case EventID::REMOTE_STOP_COMMAND:     return "remote_stop_command";
         case EventID::REMOTE_KILL_COMMAND:     return "remote_kill_command";
         case EventID::SOS_ACK_RECEIVED:        return "sos_ack_received";
+        case EventID::REMOTE_BUZZER_ON:        return "remote_buzzer_on";
+        case EventID::REMOTE_REBOOT_COMMAND:   return "remote_reboot_command";
         case EventID::BADGE_REMOVED:           return "badge_removed";
         default:                               return "unknown";
     }

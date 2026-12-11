@@ -136,6 +136,8 @@ bool SystemController::init()
 	_eventBus.subscribe(constants::EventID::REMOTE_STOP_COMMAND, this);
 	_eventBus.subscribe(constants::EventID::REMOTE_KILL_COMMAND, this);
 	_eventBus.subscribe(constants::EventID::SOS_ACK_RECEIVED, this);
+	_eventBus.subscribe(constants::EventID::REMOTE_BUZZER_ON, this);
+	_eventBus.subscribe(constants::EventID::REMOTE_REBOOT_COMMAND, this);
 	_eventBus.subscribe(constants::EventID::NETWORK_LOST, this);
 	_eventBus.subscribe(constants::EventID::NETWORK_CONNECTED, this);
 	_eventBus.subscribe(constants::EventID::BATTERY_LOW, this);
@@ -895,6 +897,21 @@ void SystemController::processEvent(const types::Event& event)
 				_alertManager.clear();
 				transitionTo(types::SystemState::WAIT_BADGE);
 			}
+			break;
+
+		case constants::EventID::REMOTE_BUZZER_ON:
+			_logger.warn(logging::TAG_SYSTEM_CONTROLLER,
+						 "EVENEMENT : Commande MQTT BUZZER_ON -> Activation buzzer/alarme");
+			_alertManager.setPattern(managers::AlertPattern::ALARM_FAST);
+			break;
+
+		case constants::EventID::REMOTE_REBOOT_COMMAND:
+			_logger.warn(logging::TAG_SYSTEM_CONTROLLER,
+						 "EVENEMENT : Commande MQTT REBOOT -> Redemarrage boitier");
+#ifdef ESP32_TARGET
+			vTaskDelay(pdMS_TO_TICKS(1500));
+			ESP.restart();
+#endif
 			break;
 
 		case constants::EventID::NETWORK_LOST:

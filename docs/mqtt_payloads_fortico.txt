@@ -249,24 +249,20 @@ Explications :
 --------------------------------------------------------------------------------
 2.9. ACCUSES DE RECEPTION COMMANDES : fleet/{device_serial}/cmd/ack
 --------------------------------------------------------------------------------
-Lorsqu'une commande est recue sur `fleet/{device_serial}/cmd`, le boitier repond en
-deux etapes sur `fleet/{device_serial}/cmd/ack` :
-
-Etape 1 - Reception / Validation (securite HMAC + anti-rejeu) :
+Lorsqu'une commande est recue sur `fleet/{device_serial}/cmd`, le boitier repond
+sur `fleet/{device_serial}/cmd/ack` avec :
 {
-  "phase": "RECEIVED_ACCEPTED",
-  "id": "cmd-001",
-  "deviceId": "SN-267",
-  "vehicleId": "SN-267",
-  "timestamp": "2026-12-02T15:55:00Z",
   "command": "ENGINE_OFF",
-  "success": true,
-  "error": null,
-  "firmware": "1.0.0"
+  "result": "EXECUTED",
+  "timestamp": "2026-12-07T19:30:01Z"
 }
-Note : phase vaut "RECEIVED_ACCEPTED" (success=true) ou "RECEIVED_REJECTED" (success=false, error="...").
+Valeurs possibles pour `result` :
+- "EXECUTED" : commande appliquee avec succes
+- "FAILED"   : commande recue mais echec d'execution ou payload invalide
+- "IGNORED"  : commande non applicable ou preconditions non satisfaites
+               (ex: ENGINE_ON sans badge chauffeur local ou apres KILL)
 
-Etape 2 - Resultat d'execution :
+Confirmation d'execution relais sur `fleet/{device_serial}/engine` :
 {
   "event": "command_execution",
   "id": "cmd-001",
@@ -288,7 +284,12 @@ Valeurs possibles de relay : "LOCKED", "ENGAGED", "EMERGENCY_CUT", "UNKNOWN".
 Topic d'abonnement du boitier (QoS 1) :
   fleet/{device_serial}/cmd
 
-Format JSON attendu par le firmware (max 512 octets) :
+Format simple (dashboard) :
+{
+  "command": "ENGINE_OFF"
+}
+
+Format signe HMAC (optionnel, supporte en parallele) :
 {
   "id": "cmd-001",
   "command": "ENGINE_OFF",
@@ -297,21 +298,13 @@ Format JSON attendu par le firmware (max 512 octets) :
   "mac": "<64_caracteres_hex_HMAC_SHA256>"
 }
 
-Pour BADGE_ADD et BADGE_REMOVE, ajouter le champ "badgeUid" :
-{
-  "id": "cmd-002",
-  "command": "BADGE_ADD",
-  "seq": 2,
-  "timestamp": 1733154910,
-  "badgeUid": "FB:C2:1C:07",
-  "mac": "<64_caracteres_hex_HMAC_SHA256>"
-}
-
 Liste des commandes supportees par le firmware :
+- "ENGINE_OFF"   : couper le moteur (relais coupe)
+- "ENGINE_ON"    : restaurer le moteur (sous reserve des preconditions)
+- "BUZZER_ON"    : activer le buzzer / alarme sonore
+- "REBOOT"       : redemarrer le boitier
 - "STOP"         : coupure moteur / arret securise
-- "ENGINE_OFF"   : coupure relais moteur
 - "KILL"         : coupure d'urgence (EMERGENCY_CUT)
-- "ENGINE_ON"    : reautorisation relais moteur
 - "SOS_ACK"      : acquittement alarme SOS
 - "GET_STATUS"   : demande immediate d'un payload status
 - "BADGE_ADD"    : ajout d'un badge RFID dans la whitelist NVS (requiert badgeUid)

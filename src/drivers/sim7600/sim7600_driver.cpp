@@ -470,6 +470,11 @@ void Sim7600Driver::consumeIncomingByte(uint8_t byte)
 	}
 	if (byte == '\n') {
 		_incomingLine[_incomingLineLength] = '\0';
+#ifdef ESP32_TARGET
+		if (std::strncmp(_incomingLine, "+CMQTTRX", 8) == 0) {
+			Serial.printf("[SIM7600][RX_RAW] %s\n", _incomingLine);
+		}
+#endif
 		unsigned int client = 0U;
 		unsigned int totalTopic = 0U;
 		unsigned int totalPayload = 0U;

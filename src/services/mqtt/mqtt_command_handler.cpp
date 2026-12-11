@@ -155,8 +155,15 @@ bool parseRequest(const char* payload, std::size_t length,
     }
     skipWhitespace(cursor, end);
     request.hasTimestamp = hasTimestamp;
-    return cursor == end && hasId && hasCommand && hasSequence && hasMac &&
-           decodeMac(macHex, request.mac);
+    if (cursor != end || !hasCommand) return false;
+    if (hasId || hasSequence || hasMac) {
+        request.isSigned = true;
+        return hasId && hasSequence && hasMac && decodeMac(macHex, request.mac);
+    }
+    request.isSigned = false;
+    std::snprintf(request.id, sizeof(request.id), "cmd");
+    request.sequence = 0U;
+    return true;
 }
 
 }  // namespace
@@ -300,9 +307,31 @@ void MqttCommandHandler::handle(const drivers::MqttIncomingMessage& message)
     const char* rejectionReason = "DEVICE_ID_UNAVAILABLE";
     bool authenticated = MqttIdentity::deviceId(deviceId, sizeof(deviceId));
     if (authenticated) {
-        authenticated = _commandSecurity->authorize(
-            request, deviceId, reliableClock, nowTimestamp,
-            activeAuthentication, rejectionReason);
+        if (request.isSigned) {
+            authenticated = _commandSecurity->authorize(
+                request, deviceId, reliableClock, nowTimestamp,
+                activeAuthentication, rejectionReason);
+        } else if (!MqttCommandSecurity::validCommand(request.command)) {
+            authenticated = false;
+            rejectionReason = "INVALID_COMMAND";
+        } else {
+            const bool badgeCommand =
+                std::strcmp(request.command, "BADGE_ADD") == 0 ||
+                std::strcmp(request.command, "BADGE_REMOVE") == 0;
+            if ((badgeCommand &&
+                 !MqttCommandSecurity::validBadgeUid(request.badgeUid)) ||
+                (!badgeCommand && request.badgeUid[0] != '\0')) {
+                authenticated = false;
+                rejectionReason = "INVALID_BADGE_UID";
+            } else if (std::strcmp(request.command, "ENGINE_ON") == 0 &&
+                       safety::ENGINE_ON_REQUIRE_LOCAL_AUTH &&
+                       !activeAuthentication) {
+                authenticated = false;
+                rejectionReason = "LOCAL_AUTH_REQUIRED";
+            } else {
+                rejectionReason = nullptr;
+            }
+        }
     }
 
     bool accepted = false;
@@ -340,6 +369,24 @@ void MqttCommandHandler::handle(const drivers::MqttIncomingMessage& message)
             }
             accepted = true;
             actionError = nullptr;
+        } else if (std::strcmp(request.command, "BUZZER_ON") == 0) {
+            if (_eventBus != nullptr) {
+                _eventBus->publish({constants::EventID::REMOTE_BUZZER_ON,
+                                    eventTimestamp, 0U});
+                accepted = true;
+                actionError = nullptr;
+            } else {
+                actionError = "EVENT_BUS_UNAVAILABLE";
+            }
+        } else if (std::strcmp(request.command, "REBOOT") == 0) {
+            if (_eventBus != nullptr) {
+                _eventBus->publish({constants::EventID::REMOTE_REBOOT_COMMAND,
+                                    eventTimestamp, 0U});
+                accepted = true;
+                actionError = nullptr;
+            } else {
+                actionError = "EVENT_BUS_UNAVAILABLE";
+            }
         } else if (std::strcmp(request.command, "ENGINE_ON") == 0) {
             if (_commandLatch.engineOnAllowed(activeAuthentication)) {
                 accepted = app::RemoteRelayCommandMailbox::instance().submit({

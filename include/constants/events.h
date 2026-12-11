@@ -71,6 +71,8 @@ enum class EventID : uint32_t {
     REMOTE_STOP_COMMAND,
     REMOTE_KILL_COMMAND,
     SOS_ACK_RECEIVED,
+    REMOTE_BUZZER_ON,
+    REMOTE_REBOOT_COMMAND,
     BADGE_REMOVED,
 
     //  Sentinelle — DOIT rester en dernier (voir avertissement ci-dessus)

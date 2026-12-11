@@ -18,6 +18,7 @@ struct MqttCommandRequest {
     uint64_t sequence;
     uint64_t timestamp;
     bool hasTimestamp;
+    bool isSigned;
     uint8_t mac[32];
 };
 
