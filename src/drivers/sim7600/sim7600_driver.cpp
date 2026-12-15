@@ -261,6 +261,7 @@ bool Sim7600Driver::sendCommandUntil(const char* command,
 	}
 
 	std::size_t length = 0U;
+	std::size_t lineStart = 0U;
 	const uint32_t startMs = utils::Timer::millis();
 	uint32_t lastCallbackMs = startMs;
 	while (utils::Timer::millis() - startMs < timeoutMs &&
@@ -275,9 +276,23 @@ bool Sim7600Driver::sendCommandUntil(const char* command,
 #endif
 			continue;
 		}
+		const bool wasInIncomingBody =
+			(_incomingParserState == RX_TOPIC_BODY ||
+			 _incomingParserState == RX_PAYLOAD_BODY);
+		consumeIncomingByte(byte);
+		if (wasInIncomingBody) {
+			continue;
+		}
 		response[length++] = static_cast<char>(byte);
 		response[length] = '\0';
-		consumeIncomingByte(byte);
+		if (byte == '\n') {
+			if (std::strstr(&response[lineStart], "+CMQTTRX") != nullptr) {
+				length = lineStart;
+				response[length] = '\0';
+				continue;
+			}
+			lineStart = length;
+		}
 		const char* cmqttsub = std::strstr(response, "+CMQTTSUB:");
 		if (cmqttsub != nullptr) {
 			unsigned int client = 0U;

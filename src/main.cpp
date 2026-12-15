@@ -118,7 +118,8 @@ fortico::middleware::CellularMqttClient g_mqttClient(g_sim7600, g_logger);
 fortico::services::MqttPublishQueue g_mqttPublishQueue(g_logger);
 fortico::services::SdOutboxStorage g_sdOutboxStorage(SD);
 fortico::services::TelemetryOutbox g_telemetryOutbox(
-    g_sdOutboxStorage, "/telemetry_outbox");
+    g_sdOutboxStorage, "/telemetry_outbox",
+    fortico::services::OutboxFullPolicy::OVERWRITE_OLDEST, 200U);
 fortico::services::UnavailableTemperatureSensor g_temperatureSensor;
 fortico::services::SecurityService g_securityService(g_nvsDriver);
 fortico::services::ProvisioningService g_provisioningService(

@@ -127,69 +127,83 @@ bool CellularMqttClient::connect(const char* host, uint16_t port)
         return false;
     }
 
-    _logger.info(logging::TAG_MQTT, "demarrage service MQTT");
-    if (!_modem.sendMqttCommand(modem_mqtt::Commands::START, "+CMQTTSTART: 0",
-                                response, sizeof(response), 15000U)) {
-        // Le code 23 signifie que le service MQTT est deja actif sur le SIM7600
-        if (std::strstr(response, "+CMQTTSTART: 23") != nullptr) {
-            _logger.info(logging::TAG_MQTT, "service MQTT deja actif (+CMQTTSTART: 23)");
+    for (uint8_t attempt = 0U; attempt < 2U; ++attempt) {
+        _logger.info(logging::TAG_MQTT, "demarrage service MQTT");
+        if (!_modem.sendMqttCommand(modem_mqtt::Commands::START, "+CMQTTSTART: 0",
+                                    response, sizeof(response), 15000U)) {
+            // Le code 23 signifie que le service MQTT est deja actif sur le SIM7600
+            if (std::strstr(response, "+CMQTTSTART: 23") != nullptr) {
+                _logger.info(logging::TAG_MQTT, "service MQTT deja actif (+CMQTTSTART: 23)");
+                _serviceStarted = true;
+            } else {
+                logMqttFailure("CMQTTSTART", response, "+CMQTTSTART:");
+                return false;
+            }
+        } else {
             _serviceStarted = true;
-        } else {
-            logMqttFailure("CMQTTSTART", response, "+CMQTTSTART:");
-            return false;
         }
-    } else {
-        _serviceStarted = true;
-    }
 
-    _logger.info(logging::TAG_MQTT, "acquisition client MQTT/TLS");
-    const int acquireCommandLength = std::snprintf(
-        command, sizeof(command), modem_mqtt::Commands::ACQUIRE_CLIENT,
-        _credentials.clientId);
-    if (acquireCommandLength < 0 ||
-        static_cast<std::size_t>(acquireCommandLength) >= sizeof(command)) {
-        _logger.error(logging::TAG_MQTT, "commande CMQTTACCQ trop longue");
-        releaseResources();
-        return false;
-    }
-    if (!_modem.sendCommand(command, response, sizeof(response), 5000U)) {
-        // Si le client est deja alloue (+CMQTTACCQ: 0,19), il est deja disponible
-        if (std::strstr(response, "+CMQTTACCQ: 0,19") != nullptr) {
-            _logger.info(logging::TAG_MQTT, "client MQTT deja alloue (+CMQTTACCQ: 0,19)");
-            _clientAcquired = true;
-        } else {
-            _logger.error(logging::TAG_MQTT, "CMQTTACCQ echoue: %s", response);
+        _logger.info(logging::TAG_MQTT, "acquisition client MQTT/TLS");
+        const int acquireCommandLength = std::snprintf(
+            command, sizeof(command), modem_mqtt::Commands::ACQUIRE_CLIENT,
+            _credentials.clientId);
+        if (acquireCommandLength < 0 ||
+            static_cast<std::size_t>(acquireCommandLength) >= sizeof(command)) {
+            _logger.error(logging::TAG_MQTT, "commande CMQTTACCQ trop longue");
             releaseResources();
             return false;
         }
-    } else {
-        _clientAcquired = true;
-    }
+        if (!_modem.sendCommand(command, response, sizeof(response), 5000U)) {
+            // Si le client est deja alloue (+CMQTTACCQ: 0,19), il est deja disponible
+            if (std::strstr(response, "+CMQTTACCQ: 0,19") != nullptr) {
+                _logger.info(logging::TAG_MQTT, "client MQTT deja alloue (+CMQTTACCQ: 0,19)");
+                _clientAcquired = true;
+            } else {
+                _logger.error(logging::TAG_MQTT, "CMQTTACCQ echoue: %s", response);
+                releaseResources();
+                return false;
+            }
+        } else {
+            _clientAcquired = true;
+        }
 
-    _logger.info(logging::TAG_MQTT, "association contexte TLS MQTT");
-    if (!_modem.sendCommand(modem_mqtt::Commands::ASSIGN_TLS_CONTEXT, response,
-                            sizeof(response), 5000U)) {
-        _logger.error(logging::TAG_MQTT, "CMQTTSSLCFG echoue");
-        releaseResources();
-        return false;
-    }
+        _logger.info(logging::TAG_MQTT, "association contexte TLS MQTT");
+        if (!_modem.sendCommand(modem_mqtt::Commands::ASSIGN_TLS_CONTEXT, response,
+                                sizeof(response), 5000U)) {
+            _logger.error(logging::TAG_MQTT, "CMQTTSSLCFG echoue");
+            releaseResources();
+            return false;
+        }
 
-    _logger.info(logging::TAG_MQTT, "connexion broker MQTT/TLS: %s:%u", host,
-                 static_cast<unsigned int>(port));
-    const int connectCommandLength = std::snprintf(
-        command, sizeof(command), modem_mqtt::Commands::CONNECT, host,
-        static_cast<unsigned int>(port), modem_mqtt::Commands::KEEPALIVE_SECONDS,
-        _credentials.username, _credentials.password);
-    if (connectCommandLength < 0 ||
-        static_cast<std::size_t>(connectCommandLength) >= sizeof(command)) {
-        _logger.error(logging::TAG_MQTT, "commande CMQTTCONNECT trop longue");
-        releaseResources();
-        return false;
-    }
-    const bool connected = _modem.sendMqttCommand(
-        command, "+CMQTTCONNECT: 0,0", response, sizeof(response), 60000U);
-    if (!connected) {
+        _logger.info(logging::TAG_MQTT, "connexion broker MQTT/TLS: %s:%u", host,
+                     static_cast<unsigned int>(port));
+        const int connectCommandLength = std::snprintf(
+            command, sizeof(command), modem_mqtt::Commands::CONNECT, host,
+            static_cast<unsigned int>(port), modem_mqtt::Commands::KEEPALIVE_SECONDS,
+            _credentials.username, _credentials.password);
+        if (connectCommandLength < 0 ||
+            static_cast<std::size_t>(connectCommandLength) >= sizeof(command)) {
+            _logger.error(logging::TAG_MQTT, "commande CMQTTCONNECT trop longue");
+            releaseResources();
+            return false;
+        }
+        const bool connected = _modem.sendMqttCommand(
+            command, "+CMQTTCONNECT: 0,0", response, sizeof(response), 60000U);
+        if (connected) {
+            break;
+        }
         logMqttFailure("CMQTTCONNECT", response, "+CMQTTCONNECT:");
+        if (attempt == 0U &&
+            std::strstr(response, "+CMQTTCONNECT: 0,13") != nullptr) {
+            _logger.warn(logging::TAG_MQTT,
+                         "session MQTT residuelle (+CMQTTCONNECT: 0,13); reset pile MQTT SIM7600 et nouvelle tentative");
+            resetModemMqttStack();
+            _connected.store(false, std::memory_order_release);
+            _subscribed = false;
+            _clientAcquired = false;
+            _serviceStarted = false;
+            continue;
+        }
         releaseResources();
         return false;
     }

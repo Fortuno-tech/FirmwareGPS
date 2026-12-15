@@ -89,6 +89,93 @@ void normalizeBadgeUid(char* uid)
     }
 }
 
+bool skipJsonValue(const char*& cursor, const char* end, uint8_t depth = 0U)
+{
+    if (depth > 6U) return false;
+    skipWhitespace(cursor, end);
+    if (cursor >= end) return false;
+    if (*cursor == '"') {
+        ++cursor;
+        while (cursor < end) {
+            const char ch = *cursor++;
+            if (ch == '\\') {
+                if (cursor >= end) return false;
+                ++cursor;
+            } else if (ch == '"') {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (*cursor == '{') {
+        ++cursor;
+        skipWhitespace(cursor, end);
+        if (cursor < end && *cursor == '}') {
+            ++cursor;
+            return true;
+        }
+        while (cursor < end) {
+            skipWhitespace(cursor, end);
+            if (!skipJsonValue(cursor, end, depth + 1U)) return false;
+            skipWhitespace(cursor, end);
+            if (cursor >= end || *cursor++ != ':') return false;
+            if (!skipJsonValue(cursor, end, depth + 1U)) return false;
+            skipWhitespace(cursor, end);
+            if (cursor >= end) return false;
+            if (*cursor == '}') {
+                ++cursor;
+                return true;
+            }
+            if (*cursor++ != ',') return false;
+        }
+        return false;
+    }
+    if (*cursor == '[') {
+        ++cursor;
+        skipWhitespace(cursor, end);
+        if (cursor < end && *cursor == ']') {
+            ++cursor;
+            return true;
+        }
+        while (cursor < end) {
+            if (!skipJsonValue(cursor, end, depth + 1U)) return false;
+            skipWhitespace(cursor, end);
+            if (cursor >= end) return false;
+            if (*cursor == ']') {
+                ++cursor;
+                return true;
+            }
+            if (*cursor++ != ',') return false;
+        }
+        return false;
+    }
+    if (static_cast<std::size_t>(end - cursor) >= 4U &&
+        std::strncmp(cursor, "true", 4U) == 0) {
+        cursor += 4U;
+        return true;
+    }
+    if (static_cast<std::size_t>(end - cursor) >= 5U &&
+        std::strncmp(cursor, "false", 5U) == 0) {
+        cursor += 5U;
+        return true;
+    }
+    if (static_cast<std::size_t>(end - cursor) >= 4U &&
+        std::strncmp(cursor, "null", 4U) == 0) {
+        cursor += 4U;
+        return true;
+    }
+    // JSON number
+    const char* start = cursor;
+    if (*cursor == '-') ++cursor;
+    while (cursor < end &&
+           ((*cursor >= '0' && *cursor <= '9') || *cursor == '.' ||
+            *cursor == 'e' || *cursor == 'E' || *cursor == '+' ||
+            *cursor == '-')) {
+        ++cursor;
+    }
+    return cursor > start;
+}
+
 bool parseRequest(const char* payload, std::size_t length,
                   MqttCommandRequest& request)
 {
@@ -99,15 +186,17 @@ bool parseRequest(const char* payload, std::size_t length,
     bool hasCommand = false;
     bool hasSequence = false;
     bool hasTimestamp = false;
+    bool timestampIsString = false;
     bool hasMac = false;
     bool hasBadgeUid = false;
+    bool hasUnknownKey = false;
     char macHex[65]{};
 
     skipWhitespace(cursor, end);
     if (cursor >= end || *cursor++ != '{') return false;
     while (true) {
         skipWhitespace(cursor, end);
-        char key[16]{};
+        char key[32]{};
         if (!readString(cursor, end, key, sizeof(key))) return false;
         skipWhitespace(cursor, end);
         if (cursor >= end || *cursor++ != ':') return false;
@@ -126,10 +215,16 @@ bool parseRequest(const char* payload, std::size_t length,
             }
             hasSequence = true;
         } else if (std::strcmp(key, "timestamp") == 0) {
-            if (hasTimestamp || !readUnsigned(cursor, end, request.timestamp)) {
-                return false;
+            if (hasTimestamp || timestampIsString) return false;
+            if (cursor < end && *cursor == '"') {
+                if (!skipJsonValue(cursor, end)) return false;
+                timestampIsString = true;
+            } else {
+                if (!readUnsigned(cursor, end, request.timestamp)) {
+                    return false;
+                }
+                hasTimestamp = true;
             }
-            hasTimestamp = true;
         } else if (std::strcmp(key, "mac") == 0) {
             if (hasMac || !readString(cursor, end, macHex, sizeof(macHex))) {
                 return false;
@@ -142,7 +237,8 @@ bool parseRequest(const char* payload, std::size_t length,
             normalizeBadgeUid(request.badgeUid);
             hasBadgeUid = true;
         } else {
-            return false;
+            if (!skipJsonValue(cursor, end)) return false;
+            hasUnknownKey = true;
         }
 
         skipWhitespace(cursor, end);
@@ -156,12 +252,15 @@ bool parseRequest(const char* payload, std::size_t length,
     skipWhitespace(cursor, end);
     request.hasTimestamp = hasTimestamp;
     if (cursor != end || !hasCommand) return false;
-    if (hasId || hasSequence || hasMac) {
+    if (hasSequence || hasMac) {
         request.isSigned = true;
-        return hasId && hasSequence && hasMac && decodeMac(macHex, request.mac);
+        return hasId && hasSequence && hasMac && !hasUnknownKey &&
+               !timestampIsString && decodeMac(macHex, request.mac);
     }
     request.isSigned = false;
-    std::snprintf(request.id, sizeof(request.id), "cmd");
+    if (!hasId) {
+        std::snprintf(request.id, sizeof(request.id), "cmd");
+    }
     request.sequence = 0U;
     return true;
 }
@@ -280,6 +379,12 @@ void MqttCommandHandler::handle(const drivers::MqttIncomingMessage& message)
     }
 
     if (!parseRequest(message.payload, message.payloadLength, request)) {
+        _logger.warn(logging::TAG_MQTT,
+                     "[MQTT][CMD] invalid payload len=%u raw=%.*s",
+                     static_cast<unsigned>(message.payloadLength),
+                     static_cast<int>(message.payloadLength < 256U
+                                          ? message.payloadLength : 256U),
+                     message.payload != nullptr ? message.payload : "");
         audit(request, false, "INVALID_PAYLOAD", _rtcDriver.timestamp());
         queueReceiptAck("unknown", "UNKNOWN", false, "INVALID_PAYLOAD");
         return;

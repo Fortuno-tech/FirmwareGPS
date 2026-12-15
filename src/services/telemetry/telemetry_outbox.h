@@ -69,7 +69,8 @@ public:
                                      size_t length);
 
     TelemetryOutbox(OutboxStorage& storage, const char* directory,
-                    OutboxFullPolicy fullPolicy = OutboxFullPolicy::REJECT_NEW);
+                    OutboxFullPolicy fullPolicy = OutboxFullPolicy::REJECT_NEW,
+                    size_t maxRecords = 0U);
 
     void setCooperativeCallback(OutboxStorage::CooperativeCallback callback,
                                 void* context);
@@ -109,6 +110,7 @@ private:
     uint64_t _reservedHighWater = 0U;
     int _activeMetadataSlot = -1;
     OutboxFullPolicy _fullPolicy;
+    size_t _maxRecords = 0U;
     std::deque<uint64_t> _recordSequences;
     bool _ready = false;
 };

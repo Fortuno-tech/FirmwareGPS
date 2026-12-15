@@ -314,10 +314,14 @@ void TelemetryService::update()
 	_manager.update();
 
 	const uint64_t nowMs = utils::Timer::millis();
+	const bool hasValidClock = _rtcDriver != nullptr &&
+		MqttContext::build(_mqttContext, *_rtcDriver) &&
+		_mqttContext.timestampValid;
+	if (!hasValidClock) return;
+
 	if (nowMs - _lastFuelPublishMs >= 30000U) {
 		_lastFuelPublishMs = nowMs;
-		if (_rtcDriver != nullptr &&
-			MqttContext::build(_mqttContext, *_rtcDriver)) {
+		{
 			char fuelPayload[512]{};
 			char fuelState[TelemetryStateCoalescer::kSignatureCapacity]{};
 			const auto& fuel = _manager.packet().fuel;
@@ -349,8 +353,7 @@ void TelemetryService::update()
 	}
 	if (nowMs - _lastBatteryPublishMs >= 30000U) {
 		_lastBatteryPublishMs = nowMs;
-		if (_rtcDriver != nullptr &&
-			MqttContext::build(_mqttContext, *_rtcDriver)) {
+		{
 			char batteryPayload[512]{};
 			char batteryState[TelemetryStateCoalescer::kSignatureCapacity]{};
 			const auto& battery = _manager.packet().battery;
@@ -385,11 +388,13 @@ void TelemetryService::update()
 		}
 	}
 
-	// Publication GPS independante toutes les 5 s (meme en WAIT_BADGE).
+	// Publication GPS independante toutes les 5 s uniquement si fix valide != (0, 0).
 	if (nowMs - _lastGpsPublishMs >= kGpsPublishIntervalMs) {
 		_lastGpsPublishMs = nowMs;
-		if (_rtcDriver != nullptr &&
-			MqttContext::build(_mqttContext, *_rtcDriver)) {
+		const auto& gpsData = _manager.packet().gps;
+		const bool hasPosition = gpsData.fixValid &&
+			(gpsData.latitude != 0.0 || gpsData.longitude != 0.0);
+		if (hasPosition) {
 			char gpsPayload[1024]{};
 			if (PayloadBuilder::gps(_manager.packet(), _mqttContext,
 									gpsPayload, sizeof(gpsPayload))) {

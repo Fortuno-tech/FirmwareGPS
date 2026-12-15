@@ -202,10 +202,11 @@ bool validRecord(const std::vector<uint8_t>& contents, OutboxMessage& message)
 }  // namespace
 
 TelemetryOutbox::TelemetryOutbox(OutboxStorage& storage, const char* directory,
-                                 OutboxFullPolicy fullPolicy)
+                                 OutboxFullPolicy fullPolicy,
+                                 size_t maxRecords)
     : _storage(storage), _directory(directory == nullptr ? "" : directory),
       _cooperativeCallback(nullptr), _cooperativeContext(nullptr),
-      _fullPolicy(fullPolicy)
+      _fullPolicy(fullPolicy), _maxRecords(maxRecords)
 {
 }
 
@@ -482,6 +483,12 @@ bool TelemetryOutbox::makeRoom(size_t requiredBytes)
 {
     if (_fullPolicy != OutboxFullPolicy::OVERWRITE_OLDEST) {
         return true;
+    }
+
+    while (_maxRecords > 0U && _recordSequences.size() >= _maxRecords) {
+        if (acknowledge(_recordSequences.front()) != OutboxResult::OK) {
+            return false;
+        }
     }
 
     size_t available = 0U;
